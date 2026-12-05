@@ -1,10 +1,10 @@
 /* ============================================================================
-   addons.js — Розширені модулі для Візуальної Дошки Уроків (v4)
+   addons.js — Розширені модулі для Візуальної Дошки Уроків (v5)
    Включає:
    1. Приховування панелі інструментів та фільтрів під кнопку "👁️"
    2. Окреме налаштування розміру "Панелі/кнопок" та "Ігор" + Анти-зум для 2-х екранів
    3. Кнопка швидкого перенесення картки в наступний урок (⏭️) зі створенням уроку за потреби
-   4. Мініатюра календаря з числом уроку одразу в рядку + інтерактивний календар
+   4. Повноцінний міні-календар на місяць у кожному уроці + інтерактивний календар редагування
    5. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
    6. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
    7. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
@@ -133,57 +133,85 @@
             '    box-shadow: 0 6px 16px rgba(245, 158, 11, 0.62), inset 0 0 0 1.5px #090d16 !important;',
             '}',
             '',
-            '/* Мініатюра календаря з числом уроку */',
-            '.vlb-mini-cal {',
-            '    width: 38px;',
-            '    min-width: 38px;',
-            '    border-radius: 9px;',
-            '    overflow: hidden;',
-            '    border: 1.5px solid #475569;',
-            '    background: #f8fafc;',
-            '    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);',
-            '    display: flex;',
-            '    flex-direction: column;',
-            '    align-items: center;',
-            '    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;',
-            '    flex-shrink: 0;',
-            '}',
-            '.vlb-mini-cal:hover {',
-            '    transform: scale(1.07);',
-            '    border-color: #818cf8;',
-            '    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.45);',
-            '}',
-            '.vlb-mini-cal-head {',
+            '/* Повноцінний міні-календар на місяць у рядку уроку */',
+            '.vlb-mini-month-cal {',
             '    width: 100%;',
-            '    background: linear-gradient(135deg, #e11d48, #be123c);',
-            '    color: #ffffff;',
-            '    font-size: 8.5px;',
+            '    max-width: 184px;',
+            '    background: #090d16;',
+            '    border: 1px solid #1f2937;',
+            '    border-radius: 10px;',
+            '    padding: 5px 5px 6px;',
+            '    transition: border-color 0.15s ease, box-shadow 0.15s ease;',
+            '    user-select: none;',
+            '}',
+            '.vlb-mini-month-cal:hover {',
+            '    border-color: #6366f1;',
+            '    box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.45);',
+            '}',
+            '.vlb-mmc-header {',
+            '    display: flex;',
+            '    align-items: center;',
+            '    justify-content: space-between;',
+            '    gap: 4px;',
+            '    padding: 0 2px 3px;',
+            '    margin-bottom: 3px;',
+            '    border-bottom: 1px solid #1f2937;',
+            '}',
+            '.vlb-mmc-month {',
+            '    font-size: 9.5px;',
             '    font-weight: 800;',
-            '    letter-spacing: 0.05em;',
-            '    text-align: center;',
-            '    line-height: 1.35;',
-            '    padding: 1px 2px;',
-            '    text-transform: uppercase;',
+            '    color: #e0e7ff;',
+            '    letter-spacing: 0.02em;',
+            '    white-space: nowrap;',
+            '    overflow: hidden;',
+            '    text-overflow: ellipsis;',
             '}',
-            '.vlb-mini-cal-day {',
-            '    color: #0f172a;',
-            '    font-size: 16px;',
-            '    font-weight: 900;',
-            '    line-height: 1.25;',
-            '    padding: 1px 0 2px;',
-            '}',
-            '.vlb-mini-cal-empty {',
-            '    background: #111827;',
-            '    border: 1.5px dashed #4b5563;',
-            '}',
-            '.vlb-mini-cal-empty .vlb-mini-cal-head {',
-            '    background: #374151;',
-            '    color: #cbd5e1;',
-            '}',
-            '.vlb-mini-cal-empty .vlb-mini-cal-day {',
+            '.vlb-mmc-nodate {',
+            '    font-size: 8.5px;',
+            '    font-weight: 600;',
             '    color: #9ca3af;',
-            '    font-size: 13px;',
-            '    padding: 2px 0;',
+            '    white-space: nowrap;',
+            '}',
+            '.vlb-mmc-grid {',
+            '    display: grid;',
+            '    grid-template-columns: repeat(7, 1fr);',
+            '    gap: 2px;',
+            '}',
+            '.vlb-mmc-wd {',
+            '    text-align: center;',
+            '    font-size: 8px;',
+            '    font-weight: 700;',
+            '    color: #6b7280;',
+            '    line-height: 1.2;',
+            '    padding-bottom: 1px;',
+            '}',
+            '.vlb-mmc-wd.wknd {',
+            '    color: rgba(251, 113, 133, 0.78);',
+            '}',
+            '.vlb-mmc-day {',
+            '    height: 16px;',
+            '    border-radius: 4px;',
+            '    font-size: 9px;',
+            '    font-weight: 700;',
+            '    line-height: 1;',
+            '    display: flex;',
+            '    align-items: center;',
+            '    justify-content: center;',
+            '    background: #111827;',
+            '    color: #cbd5e1;',
+            '    border: 1px solid rgba(31, 41, 55, 0.85);',
+            '}',
+            '.vlb-mmc-day.is-today {',
+            '    background: rgba(6, 78, 59, 0.65);',
+            '    color: #6ee7b7;',
+            '    border-color: rgba(16, 185, 129, 0.65);',
+            '}',
+            '.vlb-mmc-day.is-selected {',
+            '    background: #4f46e5;',
+            '    color: #ffffff;',
+            '    border-color: #a5b4fc;',
+            '    box-shadow: 0 0 6px rgba(99, 102, 241, 0.65);',
+            '    font-weight: 900;',
             '}',
             '',
             '/* Курсори для вільного перетягування картинки в зумі */',
@@ -323,7 +351,6 @@
             if (document.visibilityState === 'visible') applyAntiZoomCompensation();
         });
 
-        // Синхронізація із вбудованим повзунком із index.html (розширюємо межу до 240px)
         const coreSlider = document.getElementById('thumbSizeSlider');
         if (coreSlider && !coreSlider.dataset.vlbBound) {
             coreSlider.dataset.vlbBound = '1';
@@ -333,7 +360,7 @@
             });
         }
 
-        // Ctrl + / Ctrl - / Ctrl 0 на самій дошці змінює ЛИШЕ розмір ігор (без впливу на 2-й екран і панель!)
+        // Ctrl + / Ctrl - / Ctrl 0 на дошці змінює ЛИШЕ розмір ігор (без впливу на 2-й екран і панель!)
         window.addEventListener('keydown', function (e) {
             if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
             const lbModal = document.getElementById('lightboxModal');
@@ -349,13 +376,11 @@
             e.stopPropagation();
 
             if (e.shiftKey) {
-                // Ctrl + Shift + +/- змінює розмір панелі/кнопок
                 if (isPlus) applyCustomUiScale(uiScale + 0.05);
                 else if (isMinus) applyCustomUiScale(uiScale - 0.05);
                 else applyCustomUiScale(1);
                 VLB.showToast('Панель і кнопки: ' + Math.round(uiScale * 100) + '%', 'info');
             } else {
-                // Ctrl + +/- змінює ТІЛЬКИ розмір ігор
                 if (isPlus) applyCustomGamesHeight(gamesThumbHeight + 12);
                 else if (isMinus) applyCustomGamesHeight(gamesThumbHeight - 12);
                 else applyCustomGamesHeight(96);
@@ -387,7 +412,6 @@
                 '<button type="button" id="vlbSizePopCloseBtn" class="text-gray-400 hover:text-white px-2 py-0.5 rounded-lg hover:bg-gray-800 cursor-pointer">✕</button>' +
             '</div>' +
 
-            '<!-- 1. Розмір панелі та кнопок -->' +
             '<div class="space-y-1.5 bg-gray-900/70 border border-gray-800 rounded-xl p-3">' +
                 '<div class="flex items-center justify-between">' +
                     '<span class="font-bold text-indigo-300">🧭 Панель і кнопки</span>' +
@@ -401,7 +425,6 @@
                 '</div>' +
             '</div>' +
 
-            '<!-- 2. Розмір ігор (карток) -->' +
             '<div class="space-y-1.5 bg-gray-900/70 border border-gray-800 rounded-xl p-3">' +
                 '<div class="flex items-center justify-between">' +
                     '<span class="font-bold text-emerald-300">🎮 Ігри (картки уроків)</span>' +
@@ -416,7 +439,6 @@
                 '<div class="text-[10px] text-gray-400">💡 <b>Ctrl + / −</b> на дошці змінює тільки ігри.</div>' +
             '</div>' +
 
-            '<!-- 3. Захист від масштабу 2-го екрана -->' +
             '<div class="space-y-2 bg-gray-900/70 border border-amber-500/35 rounded-xl p-3">' +
                 '<label class="flex items-start gap-2 cursor-pointer select-none">' +
                     '<input id="vlbAntiZoomChk" type="checkbox" ' + (antiZoomEnabled ? 'checked' : '') + ' class="accent-amber-500 w-4 h-4 mt-0.5 rounded cursor-pointer">' +
@@ -610,7 +632,6 @@
             VLB.showToast('Перенесено в «' + nextLesson.number + '» (у кінець списку)!', 'emerald');
         }
 
-        // Легке візуальне підсвічування уроку, куди прилетіло завдання
         setTimeout(function () {
             const destRow = document.querySelector('#lessonsContainer section[data-lesson-id="' + targetLessonId + '"]');
             if (destRow) {
@@ -622,15 +643,11 @@
     }
 
     /* ------------------------------------------------------------------------
-       4. ІНТЕРАКТИВНИЙ КАЛЕНДАР + МІНІАТЮРА КАЛЕНДАРЯ НА КОЖНОМУ УРОЦІ
+       4. ІНТЕРАКТИВНИЙ КАЛЕНДАР + ПОТУЖНИЙ МІНІ-КАЛЕНДАР НА МІСЯЦЬ У РЯДКУ УРОКУ
        ------------------------------------------------------------------------ */
     const UK_MONTHS = [
         'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
         'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
-    ];
-    const UK_MONTHS_SHORT = [
-        'СІЧ', 'ЛЮТ', 'БЕР', 'КВІ', 'ТРА', 'ЧЕР',
-        'ЛИП', 'СЕР', 'ВЕР', 'ЖОВ', 'ЛИС', 'ГРУ'
     ];
     const UK_DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
 
@@ -800,7 +817,47 @@
         renderCalendarMonth();
     }
 
+    function buildMiniMonthCalendarHtml(parsed, now) {
+        const viewYear = (parsed && parsed.year) ? parsed.year : now.getFullYear();
+        const viewMonth = parsed ? parsed.month : now.getMonth();
+
+        const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+        const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
+
+        let gridHtml = '';
+        UK_DAYS_SHORT.forEach(function (dName, idx) {
+            gridHtml += '<div class="vlb-mmc-wd' + (idx >= 5 ? ' wknd' : '') + '">' + dName + '</div>';
+        });
+
+        for (let i = 0; i < startOffset; i++) {
+            gridHtml += '<div></div>';
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const isSelected = parsed && parsed.day === day;
+            const isToday = now.getFullYear() === viewYear && now.getMonth() === viewMonth && now.getDate() === day;
+            let cls = 'vlb-mmc-day';
+            if (isSelected) cls += ' is-selected';
+            else if (isToday) cls += ' is-today';
+            gridHtml += '<div class="' + cls + '">' + day + '</div>';
+        }
+
+        const headerRightHtml = parsed
+            ? '<span class="text-[9px] font-mono font-bold text-indigo-300">' + String(parsed.day).padStart(2, '0') + '.' + String(parsed.month + 1).padStart(2, '0') + '</span>'
+            : '<span class="vlb-mmc-nodate">+ дата</span>';
+
+        return '<div class="vlb-mini-month-cal">' +
+            '<div class="vlb-mmc-header">' +
+                '<span class="vlb-mmc-month">' + UK_MONTHS[viewMonth] + ' ' + viewYear + '</span>' +
+                headerRightHtml +
+            '</div>' +
+            '<div class="vlb-mmc-grid">' + gridHtml + '</div>' +
+        '</div>';
+    }
+
     function decorateLessonMiniCalendars() {
+        const now = new Date();
         const rows = document.querySelectorAll('#lessonsContainer section[data-lesson-id]');
         rows.forEach(function (sec) {
             const lessonId = sec.dataset.lessonId;
@@ -814,42 +871,20 @@
 
             const rawTitle = (lesson.title || '').trim();
             const parsed = parseDateFromLessonTitle(rawTitle) || parseDateFromLessonTitle(lesson.date || '');
+            const restTopic = parsed
+                ? rawTitle.replace(parsed.rawMatch, '').replace(/^[\s—–-]+|[\s—–-]+$/g, '').trim()
+                : rawTitle;
 
-            titleEl.className = 'flex items-center gap-2 pt-1 cursor-pointer group/cal';
+            titleEl.className = 'space-y-1 pt-0.5 cursor-pointer group/cal';
+            titleEl.title = parsed
+                ? ('Дата уроку: ' + formatDateUA(parsed.year || now.getFullYear(), parsed.month, parsed.day) + ' — клікніть по календарю, щоб змінити дату або тему')
+                : 'Клікніть по календарю, щоб обрати дату або підписати тему уроку';
 
-            if (parsed) {
-                const monthShort = UK_MONTHS_SHORT[parsed.month] || 'ДАТА';
-                const restTopic = rawTitle.replace(parsed.rawMatch, '').replace(/^[\s—–-]+|[\s—–-]+$/g, '').trim();
-                const fullDateSub = parsed.year
-                    ? formatDateUA(parsed.year, parsed.month, parsed.day)
-                    : (String(parsed.day).padStart(2, '0') + '.' + String(parsed.month + 1).padStart(2, '0'));
+            const topicHtml = restTopic
+                ? '<div class="text-[11px] font-semibold text-gray-200 group-hover/cal:text-white line-clamp-2 leading-tight px-0.5">' + VLB.escapeHtml(restTopic) + '</div>'
+                : '';
 
-                titleEl.title = 'Дата уроку: ' + fullDateSub + ' — клікніть, щоб змінити дату або тему';
-                titleEl.innerHTML =
-                    '<div class="vlb-mini-cal">' +
-                        '<div class="vlb-mini-cal-head">' + monthShort + '</div>' +
-                        '<div class="vlb-mini-cal-day">' + parsed.day + '</div>' +
-                    '</div>' +
-                    '<div class="min-w-0 flex-1 leading-tight">' +
-                        (restTopic
-                            ? '<div class="text-xs font-semibold text-gray-200 group-hover/cal:text-white line-clamp-2">' + VLB.escapeHtml(restTopic) + '</div>' +
-                              '<div class="text-[10px] text-gray-500 mt-0.5 font-mono">' + VLB.escapeHtml(fullDateSub) + '</div>'
-                            : '<div class="text-xs font-semibold text-gray-300 group-hover/cal:text-white">' + UK_MONTHS[parsed.month] + (parsed.year ? (' ' + parsed.year) : '') + '</div>' +
-                              '<div class="text-[10px] text-gray-500 mt-0.5 group-hover/cal:text-indigo-300">Клікніть, щоб змінити</div>') +
-                    '</div>';
-            } else {
-                titleEl.title = 'Клікніть, щоб вибрати дату уроку на календарі';
-                titleEl.innerHTML =
-                    '<div class="vlb-mini-cal vlb-mini-cal-empty">' +
-                        '<div class="vlb-mini-cal-head">ДАТА</div>' +
-                        '<div class="vlb-mini-cal-day">📅</div>' +
-                    '</div>' +
-                    '<div class="min-w-0 flex-1 text-xs leading-snug">' +
-                        (rawTitle
-                            ? '<span class="text-gray-300 group-hover/cal:text-white font-medium line-clamp-2">' + VLB.escapeHtml(rawTitle) + '</span>'
-                            : '<span class="text-gray-500 group-hover/cal:text-indigo-300 italic text-[11px]">+ Вказати дату / тему...</span>') +
-                    '</div>';
-            }
+            titleEl.innerHTML = topicHtml + buildMiniMonthCalendarHtml(parsed, now);
         });
     }
 
@@ -1892,10 +1927,10 @@
         const currentBoard = VLB.getBoardById(state.activeBoardId);
         const inStudBoard = currentBoard && isStudentBoard(currentBoard.id);
 
-        // 1) Мініатюри календаря з числом уроку
+        // 1) Повноцінний міні-календар на місяць у кожному уроці
         decorateLessonMiniCalendars();
 
-        // 2) Підтримуємо обраний користувачем розмір ігор (навіть > 180px після renderApp)
+        // 2) Підтримуємо обраний користувачем розмір ігор
         if (document.documentElement.style.getPropertyValue('--thumb-h') !== (gamesThumbHeight + 'px')) {
             document.documentElement.style.setProperty('--thumb-h', gamesThumbHeight + 'px');
         }
