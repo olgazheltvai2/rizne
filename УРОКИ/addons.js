@@ -1,12 +1,14 @@
 /* ============================================================================
-   addons.js — Розширені модулі для Візуальної Дошки Уроків
+   addons.js — Розширені модулі для Візуальної Дошки Уроків (v4)
    Включає:
-   1. Приховування всієї панелі інструментів та фільтрів під кнопку "👁️" (за замовчуванням сховано)
-   2. Інтерактивний календар при редагуванні дати/теми уроку
-   3. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
-   4. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки (верх/краї)
-   5. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку учня
-   6. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
+   1. Приховування панелі інструментів та фільтрів під кнопку "👁️"
+   2. Окреме налаштування розміру "Панелі/кнопок" та "Ігор" + Анти-зум для 2-х екранів
+   3. Кнопка швидкого перенесення картки в наступний урок (⏭️) зі створенням уроку за потреби
+   4. Мініатюра календаря з числом уроку одразу в рядку + інтерактивний календар
+   5. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
+   6. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
+   7. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
+   8. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
    ============================================================================ */
 
 (function () {
@@ -22,6 +24,10 @@
 
     const LS_COMPACT_HEADER_KEY = 'vlb_compact_eye_v3';
     const LS_CAL_AUTOSAVE_KEY = 'vlb_calendar_autosave_v1';
+    const LS_UI_SCALE_KEY = 'vlb_ui_scale_v1';
+    const LS_GAMES_HEIGHT_KEY = 'vlb_games_height_v1';
+    const LS_ANTIZOOM_ENABLED_KEY = 'vlb_antizoom_enabled_v1';
+    const LS_ANTIZOOM_BASE_DPR_PREFIX = 'vlb_antizoom_basedpr_';
 
     // За замовчуванням панель інструментів схована під око (true)
     let isHeaderCompact = true;
@@ -38,6 +44,51 @@
         if (savedAuto !== null) calendarAutoSave = savedAuto === '1';
     } catch (e) {}
 
+    // Окремі масштаби: панель/кнопки та висота ігор
+    let uiScale = 1;
+    try {
+        const savedUi = parseFloat(window.localStorage.getItem(LS_UI_SCALE_KEY));
+        if (!isNaN(savedUi) && savedUi >= 0.65 && savedUi <= 1.5) uiScale = savedUi;
+    } catch (e) {}
+
+    let gamesThumbHeight = (VLB.getState() && VLB.getState().thumbHeight) ? VLB.getState().thumbHeight : 96;
+    try {
+        const savedGh = parseInt(window.localStorage.getItem(LS_GAMES_HEIGHT_KEY), 10);
+        if (!isNaN(savedGh) && savedGh >= 60 && savedGh <= 240) gamesThumbHeight = savedGh;
+    } catch (e) {}
+
+    // Анти-зум (захист від зміни масштабу в грі на 2-му екрані того ж домену)
+    let antiZoomEnabled = true;
+    try {
+        const savedAz = window.localStorage.getItem(LS_ANTIZOOM_ENABLED_KEY);
+        if (savedAz !== null) antiZoomEnabled = savedAz === '1';
+    } catch (e) {}
+
+    function getScreenKey() {
+        return (window.screen ? (window.screen.width + 'x' + window.screen.height) : 'default');
+    }
+
+    let lastScreenKey = getScreenKey();
+    let baseDpr = window.devicePixelRatio || 1;
+    let currentAntiZoomComp = 1;
+    let dprMediaQuery = null;
+
+    function loadBaseDprForScreen(screenKey) {
+        try {
+            const saved = parseFloat(window.localStorage.getItem(LS_ANTIZOOM_BASE_DPR_PREFIX + screenKey));
+            if (!isNaN(saved) && saved > 0.25 && saved < 6) {
+                return saved;
+            }
+        } catch (e) {}
+        const current = window.devicePixelRatio || 1;
+        try {
+            window.localStorage.setItem(LS_ANTIZOOM_BASE_DPR_PREFIX + screenKey, String(current));
+        } catch (e) {}
+        return current;
+    }
+
+    baseDpr = loadBaseDprForScreen(lastScreenKey);
+
     let activeModalMode = 'standard'; // 'standard' | 'text' | 'catalog'
     let currentEditingTextCardId = null;
     let selectedTextCardTheme = 'amber';
@@ -46,7 +97,7 @@
     let catalogTypeFilter = 'all';
 
     /* ------------------------------------------------------------------------
-       0. ДОДАТКОВІ СТИЛІ (ПРИХОВУВАННЯ ПІД ОКО, ТЕКСТОВІ КАРТКИ, КАЛЕНДАР, ЗУМ)
+       0. ДОДАТКОВІ СТИЛІ
        ------------------------------------------------------------------------ */
     function injectCustomStyles() {
         if (document.getElementById('vlbAddonsStyles')) return;
@@ -57,7 +108,7 @@
             '#boardTabsBar { display: none !important; }',
             '#breadcrumbBar + div.w-px { display: none !important; }',
             '',
-            '/* Назавжди ховаємо текстове нагадування "1 клік — копіює шлях..." у стрічці фільтрів */',
+            '/* Назавжди ховаємо текстове нагадування у стрічці фільтрів */',
             '#infoBanner span.hidden { display: none !important; }',
             '',
             '/* Коли око закрите — ховаємо праву панель інструментів, кнопки дошки та фільтр рамок */',
@@ -65,6 +116,11 @@
             'header.vlb-header-compact #infoBanner,',
             'header.vlb-header-compact #vlbBoardManageGroup {',
             '    display: none !important;',
+            '}',
+            '',
+            '/* Окреме масштабування панелей та кнопок (НЕ впливає на розмір карток ігор) */',
+            'header, footer, #subboardsSection, #lessonsContainer section > div:first-child {',
+            '    zoom: var(--vlb-ui-scale, 1);',
             '}',
             '',
             '/* Рамка для текстових завдань (Насичена бурштиново-золота) */',
@@ -75,6 +131,59 @@
             '.frame-text:hover {',
             '    border-color: #fbbf24 !important;',
             '    box-shadow: 0 6px 16px rgba(245, 158, 11, 0.62), inset 0 0 0 1.5px #090d16 !important;',
+            '}',
+            '',
+            '/* Мініатюра календаря з числом уроку */',
+            '.vlb-mini-cal {',
+            '    width: 38px;',
+            '    min-width: 38px;',
+            '    border-radius: 9px;',
+            '    overflow: hidden;',
+            '    border: 1.5px solid #475569;',
+            '    background: #f8fafc;',
+            '    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);',
+            '    display: flex;',
+            '    flex-direction: column;',
+            '    align-items: center;',
+            '    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;',
+            '    flex-shrink: 0;',
+            '}',
+            '.vlb-mini-cal:hover {',
+            '    transform: scale(1.07);',
+            '    border-color: #818cf8;',
+            '    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.45);',
+            '}',
+            '.vlb-mini-cal-head {',
+            '    width: 100%;',
+            '    background: linear-gradient(135deg, #e11d48, #be123c);',
+            '    color: #ffffff;',
+            '    font-size: 8.5px;',
+            '    font-weight: 800;',
+            '    letter-spacing: 0.05em;',
+            '    text-align: center;',
+            '    line-height: 1.35;',
+            '    padding: 1px 2px;',
+            '    text-transform: uppercase;',
+            '}',
+            '.vlb-mini-cal-day {',
+            '    color: #0f172a;',
+            '    font-size: 16px;',
+            '    font-weight: 900;',
+            '    line-height: 1.25;',
+            '    padding: 1px 0 2px;',
+            '}',
+            '.vlb-mini-cal-empty {',
+            '    background: #111827;',
+            '    border: 1.5px dashed #4b5563;',
+            '}',
+            '.vlb-mini-cal-empty .vlb-mini-cal-head {',
+            '    background: #374151;',
+            '    color: #cbd5e1;',
+            '}',
+            '.vlb-mini-cal-empty .vlb-mini-cal-day {',
+            '    color: #9ca3af;',
+            '    font-size: 13px;',
+            '    padding: 2px 0;',
             '}',
             '',
             '/* Курсори для вільного перетягування картинки в зумі */',
@@ -96,7 +205,279 @@
     }
 
     /* ------------------------------------------------------------------------
-       1. ПРИХОВУВАННЯ ВСІХ ІНСТРУМЕНТІВ ТА ФІЛЬТРІВ ПІД КНОПКУ "👁️"
+       1. ОКРЕМИЙ РОЗМІР ПАНЕЛІ ТА ІГОР + АНТИ-ЗУМ ДЛЯ 2-Х ЕКРАНІВ
+       ------------------------------------------------------------------------ */
+    function applyCustomGamesHeight(val) {
+        const clamped = Math.max(60, Math.min(240, parseInt(val, 10) || 96));
+        gamesThumbHeight = clamped;
+        document.documentElement.style.setProperty('--thumb-h', clamped + 'px');
+
+        const coreSlider = document.getElementById('thumbSizeSlider');
+        const coreLabel = document.getElementById('thumbSizeValue');
+        if (coreSlider) {
+            coreSlider.max = '240';
+            coreSlider.value = String(clamped);
+        }
+        if (coreLabel) coreLabel.textContent = clamped + 'px';
+
+        const popSlider = document.getElementById('vlbGamesSizeSlider');
+        const popLabel = document.getElementById('vlbGamesSizeLabel');
+        if (popSlider) popSlider.value = String(clamped);
+        if (popLabel) popLabel.textContent = clamped + 'px';
+
+        const st = VLB.getState();
+        if (st) st.thumbHeight = clamped;
+        try {
+            window.localStorage.setItem(LS_GAMES_HEIGHT_KEY, String(clamped));
+        } catch (e) {}
+    }
+
+    function applyCustomUiScale(val) {
+        const clamped = Math.max(0.7, Math.min(1.4, Math.round(val * 20) / 20));
+        uiScale = clamped;
+        document.documentElement.style.setProperty('--vlb-ui-scale', String(clamped));
+
+        const popSlider = document.getElementById('vlbUiScaleSlider');
+        const popLabel = document.getElementById('vlbUiScaleLabel');
+        if (popSlider) popSlider.value = String(Math.round(clamped * 100));
+        if (popLabel) popLabel.textContent = Math.round(clamped * 100) + '%';
+
+        try {
+            window.localStorage.setItem(LS_UI_SCALE_KEY, String(clamped));
+        } catch (e) {}
+    }
+
+    function applyAntiZoomCompensation() {
+        const curScreenKey = getScreenKey();
+        if (curScreenKey !== lastScreenKey) {
+            lastScreenKey = curScreenKey;
+            baseDpr = loadBaseDprForScreen(curScreenKey);
+        }
+
+        const currentDpr = window.devicePixelRatio || 1;
+        const browserZoomPct = Math.round((currentDpr / baseDpr) * 100);
+
+        if (antiZoomEnabled && baseDpr > 0) {
+            const comp = baseDpr / currentDpr;
+            currentAntiZoomComp = Math.max(0.25, Math.min(4, comp));
+            if (Math.abs(currentAntiZoomComp - 1) > 0.015) {
+                document.documentElement.style.zoom = currentAntiZoomComp.toFixed(4);
+            } else {
+                document.documentElement.style.zoom = '';
+                currentAntiZoomComp = 1;
+            }
+        } else {
+            document.documentElement.style.zoom = '';
+            currentAntiZoomComp = 1;
+        }
+
+        const statusEl = document.getElementById('vlbAntiZoomStatus');
+        if (statusEl) {
+            if (!antiZoomEnabled) {
+                statusEl.textContent = 'Вимкнено (масштаб браузера: ' + browserZoomPct + '%)';
+                statusEl.className = 'text-[11px] text-gray-400';
+            } else if (Math.abs(browserZoomPct - 100) <= 2) {
+                statusEl.textContent = 'Активний • Масштаб браузера: 100% ✓';
+                statusEl.className = 'text-[11px] text-emerald-300';
+            } else {
+                statusEl.textContent = 'Активний • Браузер ' + browserZoomPct + '% → дошка вирівняна на 100% ✓';
+                statusEl.className = 'text-[11px] text-amber-300 font-semibold';
+            }
+        }
+    }
+
+    function watchDprChanges() {
+        if (dprMediaQuery && dprMediaQuery._vlbListener) {
+            try {
+                if (dprMediaQuery.removeEventListener) {
+                    dprMediaQuery.removeEventListener('change', dprMediaQuery._vlbListener);
+                } else if (dprMediaQuery.removeListener) {
+                    dprMediaQuery.removeListener(dprMediaQuery._vlbListener);
+                }
+            } catch (e) {}
+        }
+        if (typeof window.matchMedia !== 'function') return;
+        const dpr = window.devicePixelRatio || 1;
+        dprMediaQuery = window.matchMedia('(resolution: ' + dpr + 'dppx)');
+        const onChange = function () {
+            applyAntiZoomCompensation();
+            watchDprChanges();
+        };
+        dprMediaQuery._vlbListener = onChange;
+        if (dprMediaQuery.addEventListener) {
+            dprMediaQuery.addEventListener('change', onChange);
+        } else if (dprMediaQuery.addListener) {
+            dprMediaQuery.addListener(onChange);
+        }
+    }
+
+    function setupAntiZoomAndShortcuts() {
+        applyAntiZoomCompensation();
+        applyCustomUiScale(uiScale);
+        applyCustomGamesHeight(gamesThumbHeight);
+        watchDprChanges();
+
+        window.addEventListener('resize', applyAntiZoomCompensation);
+        window.addEventListener('focus', applyAntiZoomCompensation);
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') applyAntiZoomCompensation();
+        });
+
+        // Синхронізація із вбудованим повзунком із index.html (розширюємо межу до 240px)
+        const coreSlider = document.getElementById('thumbSizeSlider');
+        if (coreSlider && !coreSlider.dataset.vlbBound) {
+            coreSlider.dataset.vlbBound = '1';
+            coreSlider.max = '240';
+            coreSlider.addEventListener('input', function (e) {
+                applyCustomGamesHeight(e.target.value);
+            });
+        }
+
+        // Ctrl + / Ctrl - / Ctrl 0 на самій дошці змінює ЛИШЕ розмір ігор (без впливу на 2-й екран і панель!)
+        window.addEventListener('keydown', function (e) {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+            const lbModal = document.getElementById('lightboxModal');
+            if (lbModal && !lbModal.classList.contains('hidden')) return;
+
+            const isPlus = e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd';
+            const isMinus = e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract';
+            const isZero = e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0';
+
+            if (!isPlus && !isMinus && !isZero) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (e.shiftKey) {
+                // Ctrl + Shift + +/- змінює розмір панелі/кнопок
+                if (isPlus) applyCustomUiScale(uiScale + 0.05);
+                else if (isMinus) applyCustomUiScale(uiScale - 0.05);
+                else applyCustomUiScale(1);
+                VLB.showToast('Панель і кнопки: ' + Math.round(uiScale * 100) + '%', 'info');
+            } else {
+                // Ctrl + +/- змінює ТІЛЬКИ розмір ігор
+                if (isPlus) applyCustomGamesHeight(gamesThumbHeight + 12);
+                else if (isMinus) applyCustomGamesHeight(gamesThumbHeight - 12);
+                else applyCustomGamesHeight(96);
+                VLB.showToast('Розмір ігор: ' + gamesThumbHeight + 'px (панель і 2-й екран без змін)', 'info');
+            }
+        }, true);
+
+        // Ctrl + коліщатко миші на дошці також змінює лише розмір ігор
+        window.addEventListener('wheel', function (e) {
+            if (!(e.ctrlKey || e.metaKey)) return;
+            const lbModal = document.getElementById('lightboxModal');
+            if (lbModal && !lbModal.classList.contains('hidden')) return;
+
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 10 : -10;
+            applyCustomGamesHeight(gamesThumbHeight + delta);
+        }, { passive: false, capture: true });
+    }
+
+    function ensureSizePopoverExists() {
+        if (document.getElementById('vlbSizePopover')) return;
+
+        const pop = document.createElement('div');
+        pop.id = 'vlbSizePopover';
+        pop.className = 'fixed top-14 right-3 z-50 hidden w-80 max-w-[94vw] bg-[#111827] border-2 border-indigo-500/50 rounded-2xl shadow-2xl p-4 space-y-3.5 text-xs text-gray-200';
+        pop.innerHTML =
+            '<div class="flex items-center justify-between border-b border-gray-800 pb-2">' +
+                '<span class="font-extrabold text-sm text-white flex items-center gap-1.5">🎛️ Налаштування розмірів</span>' +
+                '<button type="button" id="vlbSizePopCloseBtn" class="text-gray-400 hover:text-white px-2 py-0.5 rounded-lg hover:bg-gray-800 cursor-pointer">✕</button>' +
+            '</div>' +
+
+            '<!-- 1. Розмір панелі та кнопок -->' +
+            '<div class="space-y-1.5 bg-gray-900/70 border border-gray-800 rounded-xl p-3">' +
+                '<div class="flex items-center justify-between">' +
+                    '<span class="font-bold text-indigo-300">🧭 Панель і кнопки</span>' +
+                    '<span id="vlbUiScaleLabel" class="font-mono font-bold text-white bg-gray-950 px-2 py-0.5 rounded border border-gray-700">100%</span>' +
+                '</div>' +
+                '<div class="flex items-center gap-2">' +
+                    '<button type="button" id="vlbUiMinusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-indigo-600 text-white font-bold cursor-pointer">−</button>' +
+                    '<input id="vlbUiScaleSlider" type="range" min="70" max="140" step="5" value="' + Math.round(uiScale * 100) + '" class="flex-1 accent-indigo-500 cursor-pointer h-1.5 bg-gray-700 rounded-lg">' +
+                    '<button type="button" id="vlbUiPlusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-indigo-600 text-white font-bold cursor-pointer">+</button>' +
+                    '<button type="button" id="vlbUiResetBtn" title="Скинути на 100%" class="px-2 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300 cursor-pointer">100%</button>' +
+                '</div>' +
+            '</div>' +
+
+            '<!-- 2. Розмір ігор (карток) -->' +
+            '<div class="space-y-1.5 bg-gray-900/70 border border-gray-800 rounded-xl p-3">' +
+                '<div class="flex items-center justify-between">' +
+                    '<span class="font-bold text-emerald-300">🎮 Ігри (картки уроків)</span>' +
+                    '<span id="vlbGamesSizeLabel" class="font-mono font-bold text-white bg-gray-950 px-2 py-0.5 rounded border border-gray-700">' + gamesThumbHeight + 'px</span>' +
+                '</div>' +
+                '<div class="flex items-center gap-2">' +
+                    '<button type="button" id="vlbGamesMinusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-emerald-600 text-white font-bold cursor-pointer">−</button>' +
+                    '<input id="vlbGamesSizeSlider" type="range" min="60" max="240" step="4" value="' + gamesThumbHeight + '" class="flex-1 accent-emerald-500 cursor-pointer h-1.5 bg-gray-700 rounded-lg">' +
+                    '<button type="button" id="vlbGamesPlusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-emerald-600 text-white font-bold cursor-pointer">+</button>' +
+                    '<button type="button" id="vlbGamesResetBtn" title="Скинути на 96px" class="px-2 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300 cursor-pointer">96px</button>' +
+                '</div>' +
+                '<div class="text-[10px] text-gray-400">💡 <b>Ctrl + / −</b> на дошці змінює тільки ігри.</div>' +
+            '</div>' +
+
+            '<!-- 3. Захист від масштабу 2-го екрана -->' +
+            '<div class="space-y-2 bg-gray-900/70 border border-amber-500/35 rounded-xl p-3">' +
+                '<label class="flex items-start gap-2 cursor-pointer select-none">' +
+                    '<input id="vlbAntiZoomChk" type="checkbox" ' + (antiZoomEnabled ? 'checked' : '') + ' class="accent-amber-500 w-4 h-4 mt-0.5 rounded cursor-pointer">' +
+                    '<span><b class="text-amber-200">🔒 Анти-зум для 2-х екранів</b><span class="block text-[10px] text-gray-400 mt-0.5">Не дає масштабуванню гри на 2-му екрані змінювати масштаб цієї дошки.</span></span>' +
+                '</label>' +
+                '<div id="vlbAntiZoomStatus" class="text-[11px] text-emerald-300">Активний • 100% ✓</div>' +
+                '<button type="button" id="vlbCalibrateDprBtn" class="w-full py-1.5 px-2.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-200 font-semibold cursor-pointer transition">🎯 Зафіксувати поточний вигляд як 100%</button>' +
+            '</div>';
+
+        document.body.appendChild(pop);
+
+        document.getElementById('vlbSizePopCloseBtn').addEventListener('click', function () {
+            pop.classList.add('hidden');
+        });
+
+        document.getElementById('vlbUiScaleSlider').addEventListener('input', function (e) {
+            applyCustomUiScale(parseInt(e.target.value, 10) / 100);
+        });
+        document.getElementById('vlbUiMinusBtn').addEventListener('click', function () { applyCustomUiScale(uiScale - 0.05); });
+        document.getElementById('vlbUiPlusBtn').addEventListener('click', function () { applyCustomUiScale(uiScale + 0.05); });
+        document.getElementById('vlbUiResetBtn').addEventListener('click', function () { applyCustomUiScale(1); });
+
+        document.getElementById('vlbGamesSizeSlider').addEventListener('input', function (e) {
+            applyCustomGamesHeight(parseInt(e.target.value, 10));
+        });
+        document.getElementById('vlbGamesMinusBtn').addEventListener('click', function () { applyCustomGamesHeight(gamesThumbHeight - 12); });
+        document.getElementById('vlbGamesPlusBtn').addEventListener('click', function () { applyCustomGamesHeight(gamesThumbHeight + 12); });
+        document.getElementById('vlbGamesResetBtn').addEventListener('click', function () { applyCustomGamesHeight(96); });
+
+        document.getElementById('vlbAntiZoomChk').addEventListener('change', function (e) {
+            antiZoomEnabled = !!e.target.checked;
+            try {
+                window.localStorage.setItem(LS_ANTIZOOM_ENABLED_KEY, antiZoomEnabled ? '1' : '0');
+            } catch (err) {}
+            applyAntiZoomCompensation();
+        });
+
+        document.getElementById('vlbCalibrateDprBtn').addEventListener('click', function () {
+            lastScreenKey = getScreenKey();
+            baseDpr = window.devicePixelRatio || 1;
+            try {
+                window.localStorage.setItem(LS_ANTIZOOM_BASE_DPR_PREFIX + lastScreenKey, String(baseDpr));
+            } catch (err) {}
+            applyAntiZoomCompensation();
+            VLB.showToast('Поточний масштаб зафіксовано як базові 100% для цього екрана!', 'emerald');
+        });
+
+        document.addEventListener('click', function (e) {
+            if (pop.classList.contains('hidden')) return;
+            if (!pop.contains(e.target) && !e.target.closest('#vlbSizeToggleBtn')) {
+                pop.classList.add('hidden');
+            }
+        });
+
+        applyAntiZoomCompensation();
+        applyCustomUiScale(uiScale);
+        applyCustomGamesHeight(gamesThumbHeight);
+    }
+
+    /* ------------------------------------------------------------------------
+       2. ПРИХОВУВАННЯ ІНСТРУМЕНТІВ ПІД "👁️" + КНОПКА "🎛️ Розмір" ПОРУЧ
        ------------------------------------------------------------------------ */
     function setupHeaderCompactToggle() {
         const header = document.querySelector('header');
@@ -118,9 +499,31 @@
             addBoardBtn.parentElement.id = 'vlbBoardManageGroup';
         }
 
-        let toggleBtn = document.getElementById('vlbHeaderCompactBtn');
-        if (!toggleBtn) {
-            toggleBtn = document.createElement('button');
+        let controlsWrap = document.getElementById('vlbAlwaysVisibleControls');
+        if (!controlsWrap) {
+            controlsWrap = document.createElement('div');
+            controlsWrap.id = 'vlbAlwaysVisibleControls';
+            controlsWrap.className = 'flex items-center gap-1.5';
+
+            const sizeBtn = document.createElement('button');
+            sizeBtn.type = 'button';
+            sizeBtn.id = 'vlbSizeToggleBtn';
+            sizeBtn.title = 'Окремий розмір панелі/кнопок та ігор + захист від зуму 2-го екрана';
+            sizeBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gray-900 hover:bg-indigo-600 text-gray-200 hover:text-white border border-gray-700 hover:border-indigo-400 text-xs font-bold transition cursor-pointer shadow-sm';
+            sizeBtn.innerHTML = '<span>🎛️</span><span class="hidden sm:inline">Розмір</span>';
+            sizeBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                ensureSizePopoverExists();
+                const pop = document.getElementById('vlbSizePopover');
+                if (pop) {
+                    pop.classList.toggle('hidden');
+                    if (!pop.classList.contains('hidden')) {
+                        applyAntiZoomCompensation();
+                    }
+                }
+            });
+
+            const toggleBtn = document.createElement('button');
             toggleBtn.type = 'button';
             toggleBtn.id = 'vlbHeaderCompactBtn';
             toggleBtn.addEventListener('click', function (e) {
@@ -131,23 +534,29 @@
                 } catch (err) {}
                 applyHeaderCompactState();
             });
-            topFlexRow.appendChild(toggleBtn);
+
+            controlsWrap.appendChild(sizeBtn);
+            controlsWrap.appendChild(toggleBtn);
+            topFlexRow.appendChild(controlsWrap);
         }
         applyHeaderCompactState();
     }
 
     function applyHeaderCompactState() {
         const header = document.querySelector('header');
+        const controlsWrap = document.getElementById('vlbAlwaysVisibleControls');
         const toggleBtn = document.getElementById('vlbHeaderCompactBtn');
-        if (!header || !toggleBtn) return;
+        if (!header || !toggleBtn || !controlsWrap) return;
 
         if (isHeaderCompact) {
             header.classList.add('vlb-header-compact');
-            toggleBtn.className = 'ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-indigo-600 text-gray-200 hover:text-white border border-gray-700 hover:border-indigo-400 text-xs font-bold transition cursor-pointer shadow-sm';
+            controlsWrap.classList.add('ml-auto');
+            toggleBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-indigo-600 text-gray-200 hover:text-white border border-gray-700 hover:border-indigo-400 text-xs font-bold transition cursor-pointer shadow-sm';
             toggleBtn.innerHTML = '<span>👁️</span>';
             toggleBtn.title = 'Показати приховані інструменти, пошук, хмару та фільтр рамок';
         } else {
             header.classList.remove('vlb-header-compact');
+            controlsWrap.classList.remove('ml-auto');
             toggleBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-rose-600/80 text-indigo-200 hover:text-white border border-indigo-500/60 text-xs font-bold transition cursor-pointer shadow-sm';
             toggleBtn.innerHTML = '<span>👁️</span><span>Сховати</span>';
             toggleBtn.title = 'Сховати панель інструментів та фільтр рамок під око';
@@ -155,23 +564,97 @@
     }
 
     /* ------------------------------------------------------------------------
-       2. ІНТЕРАКТИВНИЙ КАЛЕНДАР ПРИ РЕДАГУВАННІ ДАТИ / ТЕМИ УРОКУ
+       3. ШВИДКЕ ПЕРЕНЕСЕННЯ ЗАВДАННЯ В НАСТУПНИЙ УРОК (У КІНЕЦЬ СПИСКУ)
+       ------------------------------------------------------------------------ */
+    function moveCardToNextLesson(lessonId, cardId) {
+        const found = VLB.findLessonAndCard(lessonId, cardId);
+        if (!found || !found.board || !found.lesson || !found.card) return;
+
+        const board = found.board;
+        if (!Array.isArray(board.lessons)) return;
+
+        const curIdx = board.lessons.findIndex(function (l) { return l.id === lessonId; });
+        if (curIdx === -1) return;
+
+        let nextLesson = board.lessons[curIdx + 1];
+        let createdNew = false;
+
+        if (!nextLesson) {
+            let maxNum = board.lessons.length;
+            board.lessons.forEach(function (l) {
+                const m = String(l.number || '').match(/(\d+)/);
+                if (m) {
+                    const n = parseInt(m[1], 10);
+                    if (n > maxNum) maxNum = n;
+                }
+            });
+            const nextNum = maxNum + 1;
+            const today = new Date().toLocaleDateString('uk-UA');
+            nextLesson = {
+                id: 'l_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+                number: 'Урок ' + nextNum,
+                title: today,
+                date: '',
+                cards: []
+            };
+            board.lessons.push(nextLesson);
+            createdNew = true;
+        }
+
+        const targetLessonId = nextLesson.id;
+        VLB.moveOrCopyCardBetweenLessons(lessonId, cardId, targetLessonId, null, false);
+
+        if (createdNew) {
+            VLB.showToast('Створено «' + nextLesson.number + '» і перенесено завдання в кінець!', 'emerald');
+        } else {
+            VLB.showToast('Перенесено в «' + nextLesson.number + '» (у кінець списку)!', 'emerald');
+        }
+
+        // Легке візуальне підсвічування уроку, куди прилетіло завдання
+        setTimeout(function () {
+            const destRow = document.querySelector('#lessonsContainer section[data-lesson-id="' + targetLessonId + '"]');
+            if (destRow) {
+                destRow.style.transition = 'box-shadow 0.25s ease';
+                destRow.style.boxShadow = '0 0 0 2px #10b981, 0 0 18px rgba(16, 185, 129, 0.35)';
+                setTimeout(function () { destRow.style.boxShadow = ''; }, 1400);
+            }
+        }, 60);
+    }
+
+    /* ------------------------------------------------------------------------
+       4. ІНТЕРАКТИВНИЙ КАЛЕНДАР + МІНІАТЮРА КАЛЕНДАРЯ НА КОЖНОМУ УРОЦІ
        ------------------------------------------------------------------------ */
     const UK_MONTHS = [
         'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
         'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
     ];
+    const UK_MONTHS_SHORT = [
+        'СІЧ', 'ЛЮТ', 'БЕР', 'КВІ', 'ТРА', 'ЧЕР',
+        'ЛИП', 'СЕР', 'ВЕР', 'ЖОВ', 'ЛИС', 'ГРУ'
+    ];
     const UK_DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
 
     function parseDateFromLessonTitle(str) {
         if (!str) return null;
-        const m = String(str).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
-        if (!m) return null;
-        const d = parseInt(m[1], 10);
-        const mo = parseInt(m[2], 10) - 1;
-        const y = parseInt(m[3], 10);
-        if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
-            return { day: d, month: mo, year: y, rawMatch: m[0] };
+        const s = String(str);
+        // Повна дата ДД.ММ.РРРР
+        let m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+        if (m) {
+            const d = parseInt(m[1], 10);
+            const mo = parseInt(m[2], 10) - 1;
+            const y = parseInt(m[3], 10);
+            if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
+                return { day: d, month: mo, year: y, rawMatch: m[0] };
+            }
+        }
+        // Коротка дата ДД.ММ
+        m = s.match(/(?:^|\s)(\d{1,2})\.(\d{1,2})(?!\.\d)(?=\s|$)/);
+        if (m) {
+            const d = parseInt(m[1], 10);
+            const mo = parseInt(m[2], 10) - 1;
+            if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
+                return { day: d, month: mo, year: null, rawMatch: m[0].trim() };
+            }
         }
         return null;
     }
@@ -186,7 +669,7 @@
         const inp = document.getElementById('dlgLessonTitle');
         if (!inp) return;
         const currentVal = (inp.value || '').trim();
-        const existingDateRegex = /\d{1,2}\.\d{1,2}\.\d{4}/;
+        const existingDateRegex = /\d{1,2}\.\d{1,2}(?:\.\d{4})?/;
 
         if (!currentVal) {
             inp.value = dateStr;
@@ -208,7 +691,7 @@
 
         const now = new Date();
         const parsed = parseDateFromLessonTitle(titleInp.value);
-        let viewYear = parsed ? parsed.year : now.getFullYear();
+        let viewYear = (parsed && parsed.year) ? parsed.year : now.getFullYear();
         let viewMonth = parsed ? parsed.month : now.getMonth();
 
         const widget = document.createElement('div');
@@ -232,7 +715,10 @@
             }
 
             for (let day = 1; day <= daysInMonth; day++) {
-                const isSelected = currentParsed && currentParsed.year === viewYear && currentParsed.month === viewMonth && currentParsed.day === day;
+                const isSelected = currentParsed &&
+                    (currentParsed.year === null || currentParsed.year === viewYear) &&
+                    currentParsed.month === viewMonth &&
+                    currentParsed.day === day;
                 const isToday = now.getFullYear() === viewYear && now.getMonth() === viewMonth && now.getDate() === day;
                 const dStr = formatDateUA(viewYear, viewMonth, day);
 
@@ -314,8 +800,61 @@
         renderCalendarMonth();
     }
 
+    function decorateLessonMiniCalendars() {
+        const rows = document.querySelectorAll('#lessonsContainer section[data-lesson-id]');
+        rows.forEach(function (sec) {
+            const lessonId = sec.dataset.lessonId;
+            const titleEl = sec.querySelector('div[data-action="edit-lesson-title"][data-lesson-id]');
+            if (!titleEl || titleEl.dataset.miniCalDecorated === '1') return;
+            titleEl.dataset.miniCalDecorated = '1';
+
+            const found = VLB.findLessonAndCard(lessonId, null);
+            if (!found || !found.lesson) return;
+            const lesson = found.lesson;
+
+            const rawTitle = (lesson.title || '').trim();
+            const parsed = parseDateFromLessonTitle(rawTitle) || parseDateFromLessonTitle(lesson.date || '');
+
+            titleEl.className = 'flex items-center gap-2 pt-1 cursor-pointer group/cal';
+
+            if (parsed) {
+                const monthShort = UK_MONTHS_SHORT[parsed.month] || 'ДАТА';
+                const restTopic = rawTitle.replace(parsed.rawMatch, '').replace(/^[\s—–-]+|[\s—–-]+$/g, '').trim();
+                const fullDateSub = parsed.year
+                    ? formatDateUA(parsed.year, parsed.month, parsed.day)
+                    : (String(parsed.day).padStart(2, '0') + '.' + String(parsed.month + 1).padStart(2, '0'));
+
+                titleEl.title = 'Дата уроку: ' + fullDateSub + ' — клікніть, щоб змінити дату або тему';
+                titleEl.innerHTML =
+                    '<div class="vlb-mini-cal">' +
+                        '<div class="vlb-mini-cal-head">' + monthShort + '</div>' +
+                        '<div class="vlb-mini-cal-day">' + parsed.day + '</div>' +
+                    '</div>' +
+                    '<div class="min-w-0 flex-1 leading-tight">' +
+                        (restTopic
+                            ? '<div class="text-xs font-semibold text-gray-200 group-hover/cal:text-white line-clamp-2">' + VLB.escapeHtml(restTopic) + '</div>' +
+                              '<div class="text-[10px] text-gray-500 mt-0.5 font-mono">' + VLB.escapeHtml(fullDateSub) + '</div>'
+                            : '<div class="text-xs font-semibold text-gray-300 group-hover/cal:text-white">' + UK_MONTHS[parsed.month] + (parsed.year ? (' ' + parsed.year) : '') + '</div>' +
+                              '<div class="text-[10px] text-gray-500 mt-0.5 group-hover/cal:text-indigo-300">Клікніть, щоб змінити</div>') +
+                    '</div>';
+            } else {
+                titleEl.title = 'Клікніть, щоб вибрати дату уроку на календарі';
+                titleEl.innerHTML =
+                    '<div class="vlb-mini-cal vlb-mini-cal-empty">' +
+                        '<div class="vlb-mini-cal-head">ДАТА</div>' +
+                        '<div class="vlb-mini-cal-day">📅</div>' +
+                    '</div>' +
+                    '<div class="min-w-0 flex-1 text-xs leading-snug">' +
+                        (rawTitle
+                            ? '<span class="text-gray-300 group-hover/cal:text-white font-medium line-clamp-2">' + VLB.escapeHtml(rawTitle) + '</span>'
+                            : '<span class="text-gray-500 group-hover/cal:text-indigo-300 italic text-[11px]">+ Вказати дату / тему...</span>') +
+                    '</div>';
+            }
+        });
+    }
+
     /* ------------------------------------------------------------------------
-       3. ТЕКСТОВІ ЗАВДАННЯ (📝 ТЕКСТ) + ВІКНО ПЕРЕГЛЯДУ ТА 2-Й МОНІТОР
+       5. ТЕКСТОВІ ЗАВДАННЯ (📝 ТЕКСТ) + ВІКНО ПЕРЕГЛЯДУ ТА 2-Й МОНІТОР
        ------------------------------------------------------------------------ */
     const TEXT_THEMES = {
         amber: { bg1: '#78350f', bg2: '#b45309', accent: '#fcd34d', name: 'Бурштинова' },
@@ -575,7 +1114,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       4. ВІЛЬНЕ ПЕРЕТЯГУВАННЯ КАРТИНКИ ПРИ НАБЛИЖЕННІ (PAN & ZOOM У LIGHTBOX)
+       6. ВІЛЬНЕ ПЕРЕТЯГУВАННЯ КАРТИНКИ ПРИ НАБЛИЖЕННІ (PAN & ZOOM У LIGHTBOX)
        ------------------------------------------------------------------------ */
     let lbPanX = 0;
     let lbPanY = 0;
@@ -622,9 +1161,10 @@
             e.preventDefault();
             e.stopImmediatePropagation();
 
+            const zComp = currentAntiZoomComp || 1;
             const rect = viewport.getBoundingClientRect();
-            const cursorX = e.clientX - (rect.left + rect.width / 2);
-            const cursorY = e.clientY - (rect.top + rect.height / 2);
+            const cursorX = (e.clientX - (rect.left + rect.width / 2)) / zComp;
+            const cursorY = (e.clientY - (rect.top + rect.height / 2)) / zComp;
 
             const factor = e.deltaY < 0 ? 1.22 : (1 / 1.22);
             const nextScale = Math.min(5, Math.max(0.5, +(lbCurrentScale * factor).toFixed(3)));
@@ -647,9 +1187,10 @@
             e.preventDefault();
             e.stopPropagation();
             if (lbCurrentScale <= 1.01) {
+                const zComp = currentAntiZoomComp || 1;
                 const rect = viewport.getBoundingClientRect();
-                const cursorX = e.clientX - (rect.left + rect.width / 2);
-                const cursorY = e.clientY - (rect.top + rect.height / 2);
+                const cursorX = (e.clientX - (rect.left + rect.width / 2)) / zComp;
+                const cursorY = (e.clientY - (rect.top + rect.height / 2)) / zComp;
                 const nextScale = 1.85;
                 lbPanX = cursorX - cursorX * (nextScale / lbCurrentScale);
                 lbPanY = cursorY - cursorY * (nextScale / lbCurrentScale);
@@ -667,8 +1208,9 @@
 
         window.addEventListener('mousemove', function (e) {
             if (!isDraggingLb) return;
-            lbPanX = panStartX + (e.clientX - dragStartX);
-            lbPanY = panStartY + (e.clientY - dragStartY);
+            const zComp = currentAntiZoomComp || 1;
+            lbPanX = panStartX + (e.clientX - dragStartX) / zComp;
+            lbPanY = panStartY + (e.clientY - dragStartY) / zComp;
             applyEnhancedLightboxTransform();
         });
 
@@ -691,8 +1233,9 @@
 
         window.addEventListener('touchmove', function (e) {
             if (!isDraggingLb || e.touches.length !== 1) return;
-            lbPanX = panStartX + (e.touches[0].clientX - dragStartX);
-            lbPanY = panStartY + (e.touches[0].clientY - dragStartY);
+            const zComp = currentAntiZoomComp || 1;
+            lbPanX = panStartX + (e.touches[0].clientX - dragStartX) / zComp;
+            lbPanY = panStartY + (e.touches[0].clientY - dragStartY) / zComp;
             applyEnhancedLightboxTransform();
         }, { passive: true });
 
@@ -739,7 +1282,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       5. РОЗУМНЕ ПОРІВНЯННЯ ІГОР ТА МОДЕРНІЗАЦІЯ МОДАЛКИ "ДОДАТИ ЗАВДАННЯ"
+       7. РОЗУМНЕ ПОРІВНЯННЯ ІГОР ТА МОДЕРНІЗАЦІЯ МОДАЛКИ "ДОДАТИ ЗАВДАННЯ"
        ------------------------------------------------------------------------ */
     function normalizeUrlKey(rawUrl) {
         let u = VLB.cleanPathQuotes(rawUrl || '').toLowerCase();
@@ -1342,13 +1885,22 @@
     }
 
     /* ------------------------------------------------------------------------
-       6. ПРИКРАШАННЯ КАРТОК У РЯДКАХ УРОКІВ + ШВИДКІ КНОПКИ "+ 📝 ТЕКСТ" І "+ 📚 З БАЗИ"
+       8. ПРИКРАШАННЯ КАРТОК У РЯДКАХ УРОКІВ + КНОПКА ⏭️ + ШВИДКІ КНОПКИ + КАЛЕНДАР
        ------------------------------------------------------------------------ */
     function decorateRenderedCardsAndRows() {
         const state = VLB.getState();
         const currentBoard = VLB.getBoardById(state.activeBoardId);
         const inStudBoard = currentBoard && isStudentBoard(currentBoard.id);
 
+        // 1) Мініатюри календаря з числом уроку
+        decorateLessonMiniCalendars();
+
+        // 2) Підтримуємо обраний користувачем розмір ігор (навіть > 180px після renderApp)
+        if (document.documentElement.style.getPropertyValue('--thumb-h') !== (gamesThumbHeight + 'px')) {
+            document.documentElement.style.setProperty('--thumb-h', gamesThumbHeight + 'px');
+        }
+
+        // 3) Швидкі кнопки "+ 📚 З бази" та "+ 📝 Текст"
         const addBtns = document.querySelectorAll('#lessonsContainer button[data-action="open-add-card"]');
         addBtns.forEach(function (addBtn) {
             if (addBtn.dataset.quickBtnsInjected === '1') return;
@@ -1373,6 +1925,7 @@
             addBtn.parentNode.appendChild(quickWrap);
         });
 
+        // 4) Декорування кожної картки (рамка тексту, кнопка ⏭️, кнопка 👥, бейджі повторів)
         const cards = document.querySelectorAll('#lessonsContainer .card-thumb-box[data-card-id]');
         cards.forEach(function (cardEl) {
             if (cardEl.dataset.historyDecorated === '1') return;
@@ -1406,6 +1959,17 @@
                 histBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs cursor-pointer';
                 histBtn.textContent = '👥';
                 actionBar.insertBefore(histBtn, actionBar.firstChild);
+
+                // Кнопка швидкого перенесення в наступний урок (у кінець списку)
+                const nextBtn = document.createElement('button');
+                nextBtn.type = 'button';
+                nextBtn.dataset.addonAction = 'move-to-next-lesson';
+                nextBtn.dataset.lessonId = lessonId;
+                nextBtn.dataset.cardId = cardId;
+                nextBtn.title = 'Перенести в наступний урок у кінець списку (якщо наступного немає — створить автоматично)';
+                nextBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-sky-300 hover:bg-sky-600 hover:text-white text-xs cursor-pointer';
+                nextBtn.textContent = '⏭️';
+                actionBar.insertBefore(nextBtn, actionBar.firstChild);
             }
 
             if (!inStudBoard && occ.studentHits.length > 0) {
@@ -1439,7 +2003,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       7. ПЕРЕХІД ДО УРОКУ, ІСТОРІЯ ГРИ (👥) ТА МАПА КАРТИНОК (🖼️)
+       9. ПЕРЕХІД ДО УРОКУ, ІСТОРІЯ ГРИ (👥) ТА МАПА КАРТИНОК (🖼️)
        ------------------------------------------------------------------------ */
     function jumpToBoardLessonCard(boardId, lessonId, cardId) {
         const state = VLB.getState();
@@ -1892,7 +2456,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       8. МАПА КАРТИНОК (🖼️ ВСЯ ГІЛКА В КАРТИНКАХ)
+       10. МАПА КАРТИНОК (🖼️ ВСЯ ГІЛКА В КАРТИНКАХ)
        ------------------------------------------------------------------------ */
     function extractLessonOrderNum(lesson, fallbackIndex) {
         const str = String(lesson && lesson.number ? lesson.number : '');
@@ -2138,7 +2702,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       9. ГЛОБАЛЬНЕ ПЕРЕХОПЛЕННЯ КЛІКІВ (ТЕКСТОВІ КАРТКИ, КАТАЛОГ, КАЛЕНДАР)
+       11. ГЛОБАЛЬНЕ ПЕРЕХОПЛЕННЯ КЛІКІВ
        ------------------------------------------------------------------------ */
     document.addEventListener('click', function (e) {
         const editCardBtn = e.target.closest('[data-action="edit-card"]');
@@ -2241,7 +2805,9 @@
             const lId = addonBtn.dataset.lessonId;
             const cId = addonBtn.dataset.cardId;
 
-            if (act === 'quick-open-catalog') {
+            if (act === 'move-to-next-lesson') {
+                moveCardToNextLesson(lId, cId);
+            } else if (act === 'quick-open-catalog') {
                 currentEditingTextCardId = null;
                 VLB.openCardModal(lId, null);
                 if (typeof window._vlbSwitchCardModalMode === 'function') {
@@ -2268,12 +2834,14 @@
     }, true);
 
     /* ------------------------------------------------------------------------
-       10. СПОСТЕРІГАЧІ (MUTATION OBSERVERS) ТА ІНІЦІАЛІЗАЦІЯ
+       12. СПОСТЕРІГАЧІ (MUTATION OBSERVERS) ТА ІНІЦІАЛІЗАЦІЯ
        ------------------------------------------------------------------------ */
     function initAllAddons() {
         injectCustomStyles();
         injectAddonUIElements();
         setupHeaderCompactToggle();
+        ensureSizePopoverExists();
+        setupAntiZoomAndShortcuts();
         setupCardModalModesAndCatalog();
         setupLightboxPanAndZoom();
         ensureTextReaderModalExists();
