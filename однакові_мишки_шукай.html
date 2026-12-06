@@ -1,0 +1,2134 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #1d120a;
+    touch-action: none;
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+
+  /* Мінімалістичні дерев'яно-латунні кнопки в правому нижньому куті */
+  .controls-bar {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 20;
+  }
+
+  .brass-btn {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 3px solid #d4a44a;
+    background: radial-gradient(circle at 32% 28%, #8d5b34 0%, #5b351a 60%, #3a1f0d 100%);
+    box-shadow:
+      0 6px 16px rgba(0, 0, 0, 0.55),
+      inset 0 2px 4px rgba(255, 224, 155, 0.45),
+      inset 0 -3px 6px rgba(20, 8, 2, 0.7),
+      0 0 0 2px #4c2d15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, filter 0.16s ease;
+    outline: none;
+    padding: 0;
+  }
+
+  .brass-btn.small {
+    width: 44px;
+    height: 44px;
+    border-width: 2.5px;
+  }
+
+  .brass-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+    filter: brightness(1.12);
+    box-shadow:
+      0 9px 20px rgba(0, 0, 0, 0.6),
+      inset 0 2px 5px rgba(255, 234, 175, 0.6),
+      inset 0 -3px 6px rgba(20, 8, 2, 0.7),
+      0 0 0 2px #6b411f;
+  }
+
+  .brass-btn:active {
+    transform: translateY(1px) scale(0.95);
+    box-shadow:
+      0 3px 8px rgba(0, 0, 0, 0.55),
+      inset 0 2px 6px rgba(20, 8, 2, 0.6);
+  }
+
+  .brass-btn svg {
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+    pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    .controls-bar {
+      right: 14px;
+      bottom: 14px;
+      gap: 10px;
+    }
+    .brass-btn {
+      width: 50px;
+      height: 50px;
+    }
+    .brass-btn.small {
+      width: 40px;
+      height: 40px;
+    }
+  }
+</style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="controls-bar">
+    <!-- Кнопка звуку -->
+    <button id="soundBtn" class="brass-btn small" aria-label="Sound">
+      <svg id="soundIconOn" width="20" height="20" viewBox="0 0 24 24" fill="none">
+        <path d="M4 9.5V14.5H8.2L13.5 19V5L8.2 9.5H4Z" fill="#f7d88b" stroke="#f7d88b" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M16.8 8.8C18.2 10.2 18.2 13.8 16.8 15.2" stroke="#f7d88b" stroke-width="2" stroke-linecap="round"/>
+        <path d="M19.5 6.2C22.2 9.1 22.2 14.9 19.5 17.8" stroke="#f7d88b" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <svg id="soundIconOff" width="20" height="20" viewBox="0 0 24 24" fill="none" style="display:none;">
+        <path d="M4 9.5V14.5H8.2L13.5 19V5L8.2 9.5H4Z" fill="#c7a76c" stroke="#c7a76c" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M16.5 9.5L21 14.5M21 9.5L16.5 14.5" stroke="#e89a78" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <!-- Кнопка переходу до наступного раунду -->
+    <button id="nextBtn" class="brass-btn" aria-label="Next">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+        <path d="M5 12H18.5" stroke="#fce29a" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M13 6.5L18.8 12L13 17.5" stroke="#fce29a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================================
+     1. СИНТЕЗАТОР ЗВУКІВ (Web Audio API, без зовнішніх файлів)
+     ============================================================================ */
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+
+    init() {
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      return this.muted;
+    }
+
+    // Ніжний писк мишки
+    playSqueak(pitchScale = 1, volume = 0.08) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const base = (1650 + Math.random() * 450) * pitchScale;
+      osc.frequency.setValueAtTime(base * 0.85, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.05, now + 0.11);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    // Кумедний стрибок (boing)
+    playBoing() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(620, now + 0.12);
+      osc.frequency.exponentialRampToValueAtTime(310, now + 0.28);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.31);
+      setTimeout(() => this.playSqueak(1.2, 0.09), 40);
+    }
+
+    // Чхання в хмарці борошна
+    playSneeze() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const bufferSize = Math.floor(this.ctx.sampleRate * 0.18);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2400, now);
+      filter.Q.setValueAtTime(1.8, now);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start(now);
+      this.playSqueak(1.35, 0.08);
+    }
+
+    // Сором'язливе хихотіння
+    playGiggle() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      [0, 90, 180].forEach((delay, idx) => {
+        setTimeout(() => this.playSqueak(1.0 + idx * 0.12, 0.07), delay);
+      });
+    }
+
+    // Запаморочення
+    playDizzy() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      lfo.frequency.setValueAtTime(14, now);
+      lfoGain.gain.setValueAtTime(95, now);
+
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.46);
+      lfo.stop(now + 0.46);
+    }
+
+    // Дерев'яний клік кнопки
+    playWoodClick() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    }
+
+    // Хлопок пробки
+    playPop() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.055);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    }
+
+    // Радісна мелодія перемоги
+    playVictory(variant = 0) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      this.playPop();
+      const scales = [
+        [523.25, 659.25, 783.99, 1046.5, 1318.5],
+        [587.33, 739.99, 880.0, 1174.66, 1479.98],
+        [659.25, 783.99, 987.77, 1318.5, 1567.98],
+        [523.25, 587.33, 659.25, 783.99, 1046.5, 1174.66]
+      ];
+      const notes = scales[variant % scales.length];
+      const now = this.ctx.currentTime;
+
+      notes.forEach((freq, i) => {
+        const t = now + 0.06 + i * 0.085;
+        const osc = this.ctx.createOscillator();
+        const overtone = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        overtone.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        overtone.frequency.setValueAtTime(freq * 2, t);
+
+        const oGain = this.ctx.createGain();
+        oGain.gain.setValueAtTime(0.03, t);
+        oGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+
+        osc.connect(gain);
+        overtone.connect(oGain);
+        oGain.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        overtone.start(t);
+        osc.stop(t + 0.6);
+        overtone.stop(t + 0.6);
+      });
+    }
+  }
+
+  const sound = new SoundEngine();
+
+  /* ============================================================================
+     2. ОЗНАКИ МИШОК (ВИСОКОКОНТРАСТНА ПАЛІТРА) ТА ГЕНЕРАТОР РАУНДІВ
+     ============================================================================ */
+  const TRAIT_OPTIONS = {
+    fur: ['white', 'charcoal', 'ginger', 'slate', 'piebald'],
+    hat: ['crimson_beret', 'cobalt_beanie', 'yellow_straw', 'emerald_leaf', 'violet_bow', 'none'],
+    neck: ['red_bowtie', 'sky_scarf', 'emerald_bell', 'indigo_overalls', 'none'],
+    item: ['cheese', 'strawberry', 'carrot', 'grapes', 'acorn'],
+    subtle: ['glasses', 'folded_ear', 'normal']
+  };
+
+  const FUR_PALETTES = {
+    white: {
+      base: '#f4f5f7', light: '#ffffff', dark: '#c2c8d1', belly: '#ffffff',
+      earOuter: '#e3e6eb', earInner: '#f7a1ad', tuft: '#cfd5de', rim: 'rgba(255,255,255,0.85)'
+    },
+    charcoal: {
+      base: '#252830', light: '#4d5466', dark: '#111317', belly: '#3c4250',
+      earOuter: '#1c1f26', earInner: '#d47f8c', tuft: '#5c657a', rim: 'rgba(195,220,255,0.65)'
+    },
+    ginger: {
+      base: '#e8681a', light: '#ff9447', dark: '#a33c05', belly: '#fff2d6',
+      earOuter: '#cc520e', earInner: '#fca89a', tuft: '#bf4908', rim: 'rgba(255,225,170,0.65)'
+    },
+    slate: {
+      base: '#5a7899', light: '#87a8cc', dark: '#324861', belly: '#d2e2f2',
+      earOuter: '#486382', earInner: '#eba2b2', tuft: '#405975', rim: 'rgba(215,235,255,0.65)'
+    },
+    piebald: {
+      base: '#f7f5f0', light: '#ffffff', dark: '#c7c2b8', belly: '#ffffff',
+      earOuter: '#241914', earInner: '#f29aa6', tuft: '#d4cfc4',
+      spot: '#211712', rim: 'rgba(255,255,255,0.75)'
+    }
+  };
+
+  const LIGHTING_THEMES = [
+    {
+      wallTop: '#5e3c23', wallMid: '#452a16', wallBot: '#2e1a0c',
+      beamColor: 'rgba(255, 232, 165, 0.14)',
+      ambientGlow: 'rgba(255, 220, 145, 0.08)',
+      lampGlow: 'rgba(255, 200, 110, 0.22)'
+    },
+    {
+      wallTop: '#663c1e', wallMid: '#4a2811', wallBot: '#2d1608',
+      beamColor: 'rgba(255, 198, 112, 0.16)',
+      ambientGlow: 'rgba(255, 180, 90, 0.10)',
+      lampGlow: 'rgba(255, 175, 85, 0.25)'
+    },
+    {
+      wallTop: '#3e271a', wallMid: '#2b1a10', wallBot: '#190e08',
+      beamColor: 'rgba(255, 185, 95, 0.10)',
+      ambientGlow: 'rgba(255, 160, 70, 0.12)',
+      lampGlow: 'rgba(255, 185, 85, 0.42)'
+    }
+  ];
+
+  function randChoice(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function traitsKey(t) {
+    return `${t.fur}|${t.hat}|${t.neck}|${t.item}|${t.subtle}`;
+  }
+
+  function generateTargetTraits() {
+    const t = {
+      fur: randChoice(TRAIT_OPTIONS.fur),
+      hat: randChoice(TRAIT_OPTIONS.hat),
+      neck: randChoice(TRAIT_OPTIONS.neck),
+      item: randChoice(TRAIT_OPTIONS.item),
+      subtle: randChoice(TRAIT_OPTIONS.subtle)
+    };
+    if (t.hat === 'none' && t.neck === 'none') {
+      t.hat = randChoice(TRAIT_OPTIONS.hat.filter(x => x !== 'none'));
+    }
+    return t;
+  }
+
+  function generateNearMiss(target, usedKeys) {
+    const keys = ['fur', 'hat', 'neck', 'item', 'subtle'];
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const candidate = { ...target };
+      const numChanges = Math.random() < 0.65 ? 1 : 2;
+      const toChange = shuffle(keys).slice(0, numChanges);
+      for (const k of toChange) {
+        const others = TRAIT_OPTIONS[k].filter(v => v !== candidate[k]);
+        candidate[k] = randChoice(others);
+      }
+      const key = traitsKey(candidate);
+      if (!usedKeys.has(key)) {
+        usedKeys.add(key);
+        return candidate;
+      }
+    }
+    const candidate = { ...target };
+    candidate.item = randChoice(TRAIT_OPTIONS.item.filter(v => v !== target.item));
+    usedKeys.add(traitsKey(candidate));
+    return candidate;
+  }
+
+  /* ============================================================================
+     3. СИСТЕМА ЧАСТИНОК
+     ============================================================================ */
+  class Particle {
+    constructor(x, y, vx, vy, type, color, size, life) {
+      this.x = x;
+      this.y = y;
+      this.vx = vx;
+      this.vy = vy;
+      this.type = type; // 'flour', 'crumb', 'sparkle', 'note', 'heart'
+      this.color = color;
+      this.size = size;
+      this.life = life;
+      this.maxLife = life;
+      this.rot = Math.random() * Math.PI * 2;
+      this.vrot = (Math.random() - 0.5) * 8;
+    }
+
+    update(dt) {
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      if (this.type === 'crumb') {
+        this.vy += 420 * dt;
+      } else if (this.type === 'flour') {
+        this.vx *= 0.94;
+        this.vy *= 0.94;
+        this.size += 16 * dt;
+      } else if (this.type === 'note' || this.type === 'heart') {
+        this.vx += Math.sin(this.life * 6) * 20 * dt;
+        this.vy -= 25 * dt;
+      } else if (this.type === 'sparkle') {
+        this.vx *= 0.96;
+        this.vy += 80 * dt;
+      }
+      this.rot += this.vrot * dt;
+      this.life -= dt;
+    }
+
+    draw(ctx) {
+      const alpha = Math.max(0, Math.min(1, this.life / this.maxLife));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rot);
+
+      if (this.type === 'flour') {
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size);
+        g.addColorStop(0, 'rgba(255, 250, 240, 0.75)');
+        g.addColorStop(1, 'rgba(255, 250, 240, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (this.type === 'crumb') {
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.moveTo(-this.size, -this.size * 0.6);
+        ctx.lineTo(this.size * 0.9, -this.size * 0.4);
+        ctx.lineTo(this.size * 0.5, this.size * 0.8);
+        ctx.lineTo(-this.size * 0.7, this.size * 0.6);
+        ctx.closePath();
+        ctx.fill();
+      } else if (this.type === 'sparkle') {
+        ctx.fillStyle = this.color;
+        const s = this.size;
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2;
+          ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
+          ctx.lineTo(Math.cos(a + Math.PI / 4) * s * 0.3, Math.sin(a + Math.PI / 4) * s * 0.3);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (this.type === 'note') {
+        ctx.rotate(-this.rot);
+        ctx.fillStyle = this.color;
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(-3, 4, 4.5, 3.2, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(1, 3);
+        ctx.lineTo(1, -10);
+        ctx.quadraticCurveTo(8, -8, 7, -2);
+        ctx.stroke();
+      } else if (this.type === 'heart') {
+        ctx.rotate(-this.rot * 0.3);
+        ctx.fillStyle = this.color;
+        const s = this.size * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.9);
+        ctx.bezierCurveTo(-s * 1.4, -s * 0.1, -s * 0.8, -s * 1.2, 0, -s * 0.4);
+        ctx.bezierCurveTo(s * 0.8, -s * 1.2, s * 1.4, -s * 0.1, 0, s * 0.9);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ============================================================================
+     4. РЕАЛІСТИЧНЕ ПРОЦЕДУРНЕ МАЛЮВАННЯ МИШКИ
+     ============================================================================ */
+  function drawMouse(ctx, mouse, time, pointer, isTarget = false) {
+    const t = mouse.traits;
+    const pal = FUR_PALETTES[t.fur];
+    const scale = mouse.scale;
+
+    let offsetX = 0;
+    let offsetY = 0;
+    let rot = 0;
+    let scaleX = 1;
+    let scaleY = 1;
+    let hideEyes = false;
+    let itemDropY = 0;
+    let dizzyStars = 0;
+    let wavePaw = false;
+    let spotlight = false;
+
+    const anim = mouse.anim;
+    if (anim) {
+      const p = anim.progress;
+      if (anim.type === 'hop') {
+        offsetY = -Math.sin(p * Math.PI) * 34 * scale;
+        scaleY = 1 + Math.sin(p * Math.PI * 2) * 0.12;
+        scaleX = 1 - Math.sin(p * Math.PI * 2) * 0.08;
+      } else if (anim.type === 'sneeze') {
+        if (p < 0.35) {
+          offsetY = -p * 12 * scale;
+          rot = -p * 0.25;
+        } else {
+          const sp = (p - 0.35) / 0.65;
+          offsetX = Math.sin(sp * Math.PI * 10) * (1 - sp) * 8 * scale;
+          offsetY = Math.sin(sp * Math.PI * 6) * (1 - sp) * 5 * scale;
+          rot = Math.sin(sp * Math.PI * 8) * (1 - sp) * 0.22;
+        }
+      } else if (anim.type === 'bashful') {
+        hideEyes = p > 0.1 && p < 0.9;
+        offsetX = Math.sin(p * Math.PI * 12) * 3 * scale;
+        rot = Math.sin(p * Math.PI * 6) * 0.07;
+      } else if (anim.type === 'dizzy') {
+        rot = Math.sin(p * Math.PI * 4) * 0.35;
+        scaleX = Math.cos(p * Math.PI * 4) >= 0 ? 1 : -1;
+        dizzyStars = 1 - p * 0.3;
+      } else if (anim.type === 'juggle') {
+        itemDropY = -Math.abs(Math.sin(p * Math.PI * 3)) * 28 * scale;
+        offsetY = Math.sin(p * Math.PI * 6) * 3 * scale;
+      } else if (anim.type === 'celebrate_flip') {
+        offsetY = -Math.sin(Math.min(1, p * 1.4) * Math.PI) * 75 * scale;
+        rot = Math.min(1, p * 1.4) * Math.PI * 2;
+      } else if (anim.type === 'celebrate_jig') {
+        offsetY = -Math.abs(Math.sin(p * Math.PI * 7)) * 24 * scale;
+        rot = Math.sin(p * Math.PI * 7) * 0.18;
+        wavePaw = true;
+      } else if (anim.type === 'celebrate_zoom') {
+        if (p < 0.72) {
+          const zp = p / 0.72;
+          const angle = zp * Math.PI * 2;
+          offsetX = Math.sin(angle) * 140 * scale;
+          offsetY = -Math.sin(zp * Math.PI) * 90 * scale + Math.cos(angle) * 30 * scale;
+          rot = Math.cos(angle) * 0.3;
+        } else {
+          wavePaw = true;
+          offsetY = -Math.abs(Math.sin((p - 0.72) * 20)) * 10 * scale;
+        }
+      } else if (anim.type === 'celebrate_spotlight') {
+        spotlight = true;
+        offsetY = -Math.abs(Math.sin(p * Math.PI * 5)) * 12 * scale;
+        scaleX = 1.08;
+        scaleY = 1.08;
+      } else if (anim.type === 'applause') {
+        offsetY = -Math.abs(Math.sin(p * Math.PI * 5 + mouse.seed)) * 15 * scale;
+      }
+    }
+
+    const breathe = Math.sin(time * 2.6 + mouse.seed) * 0.025;
+    const hoverPerk = mouse.hovered ? 1 : 0;
+    const whiskerSpeed = mouse.hovered ? 16 : 4.5;
+    const whiskerAmp = mouse.hovered ? 0.09 : 0.03;
+
+    const blinkCycle = (time + mouse.seed * 1.7) % 4.3;
+    const isBlinking = blinkCycle > 4.12 && !hideEyes;
+
+    let lookX = 0;
+    let lookY = 0;
+    if (pointer.active && (mouse.hovered || isTarget)) {
+      const dx = pointer.x - (mouse.x + offsetX);
+      const dy = pointer.y - (mouse.y + offsetY - 22 * scale);
+      const dist = Math.hypot(dx, dy) || 1;
+      lookX = (dx / dist) * 1.6;
+      lookY = (dy / dist) * 1.3;
+    }
+
+    ctx.save();
+    ctx.translate(mouse.x + offsetX, mouse.y + offsetY);
+
+    // Святковий прожектор
+    if (spotlight) {
+      ctx.save();
+      const sg = ctx.createRadialGradient(0, -25 * scale, 5 * scale, 0, -25 * scale, 110 * scale);
+      sg.addColorStop(0, 'rgba(255, 240, 175, 0.55)');
+      sg.addColorStop(0.6, 'rgba(255, 220, 120, 0.18)');
+      sg.addColorStop(1, 'rgba(255, 210, 100, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(0, -25 * scale, 110 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // М'яка тінь під мишкою
+    ctx.save();
+    const shadowScale = Math.max(0.45, 1 + offsetY / (140 * scale));
+    const shGrad = ctx.createRadialGradient(0, 2 * scale, 2, 0, 2 * scale, 34 * scale * shadowScale);
+    shGrad.addColorStop(0, 'rgba(18, 9, 3, 0.58)');
+    shGrad.addColorStop(0.65, 'rgba(18, 9, 3, 0.24)');
+    shGrad.addColorStop(1, 'rgba(18, 9, 3, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 3 * scale, 34 * scale * shadowScale, 10 * scale * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.rotate(rot);
+    ctx.scale(scale * scaleX * (1 - breathe * 0.5), scale * scaleY * (1 + breathe));
+
+    // --- 1. РОЖЕВИЙ ХВОСТИК ---
+    const tailWag = Math.sin(time * 2.2 + mouse.seed) * 6;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(70, 30, 25, 0.35)';
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(16, -4);
+    ctx.bezierCurveTo(38, -2 + tailWag * 0.4, 48, -22 + tailWag, 36, -34 + tailWag * 0.7);
+    ctx.stroke();
+
+    const tailGrad = ctx.createLinearGradient(16, -4, 42, -32);
+    tailGrad.addColorStop(0, '#d88c82');
+    tailGrad.addColorStop(0.6, '#ebb0a6');
+    tailGrad.addColorStop(1, '#f3c5bc');
+    ctx.strokeStyle = tailGrad;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(16, -5);
+    ctx.bezierCurveTo(38, -3 + tailWag * 0.4, 48, -23 + tailWag, 36, -35 + tailWag * 0.7);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 240, 235, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(18, -6);
+    ctx.bezierCurveTo(37, -5 + tailWag * 0.4, 46, -24 + tailWag, 36, -35 + tailWag * 0.7);
+    ctx.stroke();
+    ctx.restore();
+
+    // --- 2. ТУЛУБ ---
+    ctx.save();
+    const bodyGrad = ctx.createRadialGradient(-6, -26, 4, 0, -20, 34);
+    bodyGrad.addColorStop(0, pal.light);
+    bodyGrad.addColorStop(0.55, pal.base);
+    bodyGrad.addColorStop(1, pal.dark);
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -44);
+    ctx.bezierCurveTo(18, -44, 27, -24, 25, -8);
+    ctx.bezierCurveTo(23, 3, -23, 3, -25, -8);
+    ctx.bezierCurveTo(-27, -24, -18, -44, 0, -44);
+    ctx.fill();
+
+    // Плями для плямистої мишки
+    if (t.fur === 'piebald') {
+      ctx.fillStyle = pal.spot;
+      ctx.beginPath();
+      ctx.ellipse(-13, -15, 11, 13, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(14, -22, 8.5, 9.5, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Контурне підсвічування для чіткості силуету
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-22, -16);
+    ctx.bezierCurveTo(-24, -28, -16, -43, 0, -44);
+    ctx.bezierCurveTo(16, -43, 24, -28, 22, -16);
+    ctx.stroke();
+
+    // Світлий животик
+    const bellyGrad = ctx.createRadialGradient(0, -14, 2, 0, -13, 17);
+    bellyGrad.addColorStop(0, pal.belly);
+    bellyGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = bellyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, -13, 14, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Штрихи хутра
+    ctx.strokeStyle = pal.tuft;
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const fy = -34 + (i * 2.2);
+      const fx = side * (16 + Math.sin(i) * 6);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + side * 3.5, fy + 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // --- 3. КОМБІНЕЗОН ---
+    if (t.neck === 'indigo_overalls') {
+      ctx.save();
+      ctx.fillStyle = '#254a91';
+      ctx.strokeStyle = '#142c5c';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-13, -22, 26, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 3.8;
+      ctx.strokeStyle = '#254a91';
+      ctx.beginPath();
+      ctx.moveTo(-9, -21);
+      ctx.lineTo(-11, -33);
+      ctx.moveTo(9, -21);
+      ctx.lineTo(11, -33);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd54f';
+      ctx.beginPath();
+      ctx.arc(-9, -20, 2.6, 0, Math.PI * 2);
+      ctx.arc(9, -20, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // --- 4. ЗАДНІ ЛАПКИ ---
+    [-13, 13].forEach((fx) => {
+      ctx.save();
+      const footGrad = ctx.createRadialGradient(fx, -1, 1, fx, -1, 9);
+      footGrad.addColorStop(0, '#f4beb4');
+      footGrad.addColorStop(1, '#c97e74');
+      ctx.fillStyle = footGrad;
+      ctx.beginPath();
+      ctx.ellipse(fx, -1, 7.5, 4.2, fx < 0 ? -0.15 : 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e39a8f';
+      for (let toe = -1; toe <= 1; toe++) {
+        ctx.beginPath();
+        ctx.arc(fx + toe * 2.5, 1, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    // --- 5. ГОЛОВА ТА ВУШКА ---
+    ctx.save();
+    ctx.translate(0, -40);
+
+    const earTwitchL = Math.sin(time * 5.2 + mouse.seed * 3) > 0.94 ? 0.14 : hoverPerk * 0.08;
+    const earTwitchR = Math.sin(time * 4.7 + mouse.seed * 5) > 0.95 ? -0.14 : -hoverPerk * 0.08;
+
+    [-1, 1].forEach((side) => {
+      const isFolded = (t.subtle === 'folded_ear' && side === -1);
+      ctx.save();
+      ctx.translate(side * 15, -10);
+      ctx.rotate((side === -1 ? -0.25 - earTwitchL : 0.25 + earTwitchR));
+
+      if (isFolded) {
+        ctx.fillStyle = pal.earOuter;
+        ctx.beginPath();
+        ctx.ellipse(-3, 7, 11.5, 7.2, -0.65, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pal.earInner;
+        ctx.beginPath();
+        ctx.ellipse(-2, 8.5, 6.8, 3.8, -0.65, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = pal.dark;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.quadraticCurveTo(-3, 2, -10, 9);
+        ctx.stroke();
+      } else {
+        const earGrad = ctx.createRadialGradient(side * 2, -2, 2, 0, 0, 14);
+        earGrad.addColorStop(0, pal.light);
+        earGrad.addColorStop(0.7, pal.earOuter);
+        earGrad.addColorStop(1, pal.dark);
+        ctx.fillStyle = earGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 11.5, 13, side * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+
+        const inGrad = ctx.createRadialGradient(0, 2, 1, 0, 0, 9);
+        inGrad.addColorStop(0, '#f7c2b8');
+        inGrad.addColorStop(0.7, pal.earInner);
+        inGrad.addColorStop(1, 'rgba(180, 100, 90, 0.45)');
+        ctx.fillStyle = inGrad;
+        ctx.beginPath();
+        ctx.ellipse(side * -1, 1, 7.5, 9, side * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = pal.rim;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11, -Math.PI * 0.8, -Math.PI * 0.2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // Форма голови
+    const headGrad = ctx.createRadialGradient(-4, -5, 3, 0, 0, 22);
+    headGrad.addColorStop(0, pal.light);
+    headGrad.addColorStop(0.65, pal.base);
+    headGrad.addColorStop(1, pal.dark);
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.bezierCurveTo(14, -16, 19, -4, 17, 5);
+    ctx.bezierCurveTo(15, 13, -15, 13, -17, 5);
+    ctx.bezierCurveTo(-19, -4, -14, -16, 0, -16);
+    ctx.fill();
+
+    // Пляма на голові для плямистої мишки
+    if (t.fur === 'piebald') {
+      ctx.fillStyle = pal.spot;
+      ctx.beginPath();
+      ctx.ellipse(-9, -4, 8.5, 8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Пухнасті щічки
+    ctx.strokeStyle = pal.tuft;
+    ctx.lineWidth = 1.1;
+    [-1, 1].forEach((side) => {
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(side * 15, 1 + i * 2.6);
+        ctx.lineTo(side * 19, 2 + i * 2.8);
+        ctx.stroke();
+      }
+    });
+
+    // Світла мордочка
+    const muzGrad = ctx.createRadialGradient(0, 5, 1, 0, 5, 10);
+    muzGrad.addColorStop(0, pal.belly);
+    muzGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = muzGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 5.5, 9, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Блискучі оченята-намистинки
+    [-7.5, 7.5].forEach((ex) => {
+      if (isBlinking) {
+        ctx.strokeStyle = '#241710';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ex - 3.5, -2);
+        ctx.quadraticCurveTo(ex, 0.5, ex + 3.5, -2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(30, 16, 8, 0.28)';
+        ctx.beginPath();
+        ctx.arc(ex, -2, 4.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#18110e';
+        ctx.beginPath();
+        ctx.arc(ex + lookX * 0.5, -2 + lookY * 0.5, 4.0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - 1.3 + lookX * 0.7, -3.5 + lookY * 0.7, 1.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 245, 230, 0.85)';
+        ctx.beginPath();
+        ctx.arc(ex + 1.4 + lookX * 0.5, -0.7 + lookY * 0.5, 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Окуляри в золотій оправі
+    if (t.subtle === 'glasses') {
+      ctx.save();
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 1.8;
+      ctx.fillStyle = 'rgba(235, 248, 255, 0.22)';
+      ctx.beginPath();
+      ctx.arc(-7.5, -2, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(7.5, -2, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-1.7, -2.5);
+      ctx.quadraticCurveTo(0, -4.2, 1.7, -2.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Рожевий носик, що ворушиться
+    const noseTwitch = Math.sin(time * 7.5 + mouse.seed * 2) * 0.6;
+    ctx.save();
+    ctx.translate(0, 4.5 + noseTwitch * 0.4);
+    const noseGrad = ctx.createRadialGradient(-1, -1, 0.5, 0, 0, 4.2);
+    noseGrad.addColorStop(0, '#ffc4b8');
+    noseGrad.addColorStop(0.65, '#e88b7f');
+    noseGrad.addColorStop(1, '#b85c52');
+    ctx.fillStyle = noseGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.8, 2.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath();
+    ctx.ellipse(-1.1, -0.9, 1.1, 0.6, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Вусики
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 236, 224, 0.78)';
+    ctx.lineWidth = 0.9;
+    [-1, 1].forEach((side) => {
+      for (let w = -1; w <= 1; w++) {
+        const quiver = Math.sin(time * whiskerSpeed + mouse.seed + w * 1.4) * whiskerAmp;
+        ctx.beginPath();
+        ctx.moveTo(side * 5, 5 + w * 1.3);
+        ctx.quadraticCurveTo(
+          side * 16,
+          3 + w * 3.5 + quiver * 18,
+          side * 26,
+          2 + w * 5.8 + quiver * 30
+        );
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+
+    // --- 6. ГОЛОВНИЙ УБІР ---
+    drawHeadgear(ctx, t.hat);
+
+    // Сором'язливі лапки на очах
+    if (hideEyes) {
+      [-7, 7].forEach((px) => {
+        ctx.fillStyle = '#f2b8ad';
+        ctx.strokeStyle = '#c47d72';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(px, -1, 5.2, 4.2, px < 0 ? 0.3 : -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
+    ctx.restore(); // кінець голови
+
+    // --- 7. АКСЕСУАРИ НА ШИЇ ---
+    drawNeckwear(ctx, t.neck);
+
+    // --- 8. ПРЕДМЕТ У ЛАПКАХ ---
+    ctx.save();
+    ctx.translate(0, -14 + itemDropY);
+    drawHeldItem(ctx, t.item);
+    ctx.restore();
+
+    // Передні лапки
+    if (!hideEyes) {
+      [-1, 1].forEach((side) => {
+        ctx.save();
+        if (wavePaw && side === 1) {
+          const wAngle = Math.sin(time * 18) * 0.4;
+          ctx.translate(15, -24);
+          ctx.rotate(wAngle - 0.6);
+          ctx.fillStyle = '#f2b8ad';
+          ctx.beginPath();
+          ctx.ellipse(0, -6, 4, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#f2b8ad';
+          ctx.strokeStyle = '#c98478';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.ellipse(side * 9.5, -14, 4.4, 3.3, side * -0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+    }
+
+    // Зірочки при запамороченні
+    if (dizzyStars > 0) {
+      ctx.save();
+      ctx.translate(0, -64);
+      for (let i = 0; i < 3; i++) {
+        const a = time * 6 + (i * Math.PI * 2) / 3;
+        const sx = Math.cos(a) * 18;
+        const sy = Math.sin(a) * 6;
+        ctx.fillStyle = '#ffe066';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /* ---- ГОЛОВНІ УБОРИ (ЯСКРАВІ ТА РІЗНІ ЗА СИЛУЕТОМ) ---- */
+  function drawHeadgear(ctx, hat) {
+    if (hat === 'none') return;
+    ctx.save();
+    ctx.translate(0, -14);
+
+    if (hat === 'crimson_beret') {
+      ctx.rotate(-0.14);
+      const bg = ctx.createRadialGradient(-4, -5, 2, 0, -2, 18);
+      bg.addColorStop(0, '#ff3b47');
+      bg.addColorStop(0.6, '#d61522');
+      bg.addColorStop(1, '#8a0811');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 16.5, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8a0811';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(1.5, -13);
+      ctx.stroke();
+    } else if (hat === 'cobalt_beanie') {
+      const cg = ctx.createLinearGradient(-12, -12, 12, 2);
+      cg.addColorStop(0, '#2e7bff');
+      cg.addColorStop(1, '#1044a8');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(0, 2, 12.5, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#0d368a';
+      ctx.beginPath();
+      ctx.roundRect(-13.5, -1.5, 27, 5, 2.5);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cfd9e8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, -12, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hat === 'yellow_straw') {
+      ctx.fillStyle = '#ffda38';
+      ctx.strokeStyle = '#c9970a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 19.5, 5.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const crown = ctx.createLinearGradient(-10, -12, 10, 2);
+      crown.addColorStop(0, '#ffec75');
+      crown.addColorStop(1, '#e6b217');
+      ctx.fillStyle = crown;
+      ctx.beginPath();
+      ctx.arc(0, 1, 10.5, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#4a260a';
+      ctx.fillRect(-10.2, -2.5, 20.4, 3.2);
+    } else if (hat === 'emerald_leaf') {
+      const lg = ctx.createLinearGradient(-13, -10, 13, 4);
+      lg.addColorStop(0, '#36d970');
+      lg.addColorStop(1, '#107a36');
+      ctx.fillStyle = lg;
+      ctx.strokeStyle = '#094d20';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-14, 2);
+      ctx.quadraticCurveTo(-9, -12, 0, -9.5);
+      ctx.quadraticCurveTo(9, -12, 14, 2);
+      ctx.quadraticCurveTo(0, -1, -14, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#5c3a1a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -9.5);
+      ctx.quadraticCurveTo(3, -15, 7, -14);
+      ctx.stroke();
+    } else if (hat === 'violet_bow') {
+      ctx.translate(0, 1);
+      ctx.fillStyle = '#9b30ff';
+      ctx.strokeStyle = '#551299';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(-9, -2, 8.5, 5.5, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(9, -2, 8.5, 5.5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#c47aff';
+      ctx.beginPath();
+      ctx.arc(0, -2, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /* ---- АКСЕСУАРИ НА ШИЇ ---- */
+  function drawNeckwear(ctx, neck) {
+    if (neck === 'none' || neck === 'indigo_overalls') return;
+    ctx.save();
+    ctx.translate(0, -28);
+
+    if (neck === 'red_bowtie') {
+      ctx.fillStyle = '#e81c28';
+      ctx.strokeStyle = '#910b13';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-11.5, -5.2);
+      ctx.lineTo(-11.5, 5.2);
+      ctx.closePath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(11.5, -5.2);
+      ctx.lineTo(11.5, 5.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      [[-7.5, -1.8], [-7.5, 2], [7.5, -1.8], [7.5, 2]].forEach(([dx, dy]) => {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.fillStyle = '#b01019';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (neck === 'sky_scarf') {
+      ctx.fillStyle = '#24a8ff';
+      ctx.beginPath();
+      ctx.roundRect(-14.5, -3.8, 29, 7.6, 3.8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-9, -3.8, 3.8, 7.6);
+      ctx.fillRect(3, -3.8, 3.8, 7.6);
+      ctx.fillStyle = '#24a8ff';
+      ctx.beginPath();
+      ctx.roundRect(5, 1, 7, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(5, 6.5, 7, 3);
+    } else if (neck === 'emerald_bell') {
+      ctx.strokeStyle = '#12a84a';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-13, -2);
+      ctx.quadraticCurveTo(0, 4.5, 13, -2);
+      ctx.stroke();
+
+      const bg = ctx.createRadialGradient(-1.5, 3, 1, 0, 4.5, 6);
+      bg.addColorStop(0, '#fff9bd');
+      bg.addColorStop(0.5, '#ffd026');
+      bg.addColorStop(1, '#9e6c08');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(0, 4.5, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3d2506';
+      ctx.beginPath();
+      ctx.arc(0, 6.2, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /* ---- ПРЕДМЕТИ В ЛАПКАХ ---- */
+  function drawHeldItem(ctx, item) {
+    ctx.save();
+    if (item === 'cheese') {
+      ctx.fillStyle = '#ffda29';
+      ctx.strokeStyle = '#c48d0a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-11, 4.5);
+      ctx.lineTo(11, 4.5);
+      ctx.lineTo(9, -7.5);
+      ctx.lineTo(-11, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d1920a';
+      ctx.beginPath();
+      ctx.arc(-3.5, 0.5, 2.5, 0, Math.PI * 2);
+      ctx.arc(4.5, -2.2, 2.0, 0, Math.PI * 2);
+      ctx.arc(3.5, 2.2, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (item === 'strawberry') {
+      const sg = ctx.createRadialGradient(-2, -1, 1, 0, 1, 9);
+      sg.addColorStop(0, '#ff4d5a');
+      sg.addColorStop(0.6, '#e01222');
+      sg.addColorStop(1, '#8f0712');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(0, 8.5);
+      ctx.bezierCurveTo(-9, 3, -8.5, -6, 0, -6);
+      ctx.bezierCurveTo(8.5, -6, 9, 3, 0, 8.5);
+      ctx.fill();
+      ctx.fillStyle = '#ffe66d';
+      [[-3, -1], [3, -1], [0, 2], [-2, 4], [2, 4], [0, -2.5]].forEach(([sx, sy]) => {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.fillStyle = '#24b84a';
+      ctx.beginPath();
+      ctx.moveTo(-6, -5.5);
+      ctx.lineTo(0, -3);
+      ctx.lineTo(6, -5.5);
+      ctx.lineTo(2, -8.5);
+      ctx.lineTo(-2, -8.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (item === 'carrot') {
+      ctx.rotate(-0.25);
+      ctx.strokeStyle = '#20b848';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(7, -2);
+      ctx.lineTo(13, -6);
+      ctx.moveTo(7, -2);
+      ctx.lineTo(14, -1);
+      ctx.moveTo(7, -2);
+      ctx.lineTo(12, 3);
+      ctx.stroke();
+      const cg = ctx.createLinearGradient(-11, 0, 8, 0);
+      cg.addColorStop(0, '#ff8826');
+      cg.addColorStop(1, '#e85100');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.quadraticCurveTo(-2, -5.5, 7, -4.5);
+      ctx.quadraticCurveTo(9, 0, 7, 4.5);
+      ctx.quadraticCurveTo(-2, 5.5, -11, 0);
+      ctx.fill();
+    } else if (item === 'grapes') {
+      ctx.strokeStyle = '#27a844';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(2, -10.5);
+      ctx.stroke();
+      const coords = [[-4, -3], [0, -3.5], [4, -3], [-2.5, 1], [2.5, 1], [0, 5]];
+      coords.forEach(([gx, gy]) => {
+        const gg = ctx.createRadialGradient(gx - 1, gy - 1, 0.5, gx, gy, 3.6);
+        gg.addColorStop(0, '#c06bff');
+        gg.addColorStop(0.55, '#7c24c9');
+        gg.addColorStop(1, '#440c78');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (item === 'acorn') {
+      const ag = ctx.createRadialGradient(-2, 1, 1, 0, 2, 7.5);
+      ag.addColorStop(0, '#a6632d');
+      ag.addColorStop(0.6, '#693711');
+      ag.addColorStop(1, '#3b1c06');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 5.8, 6.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3d220e';
+      ctx.beginPath();
+      ctx.arc(0, -2.5, 6.8, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#2b1608';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -8.5);
+      ctx.lineTo(1.5, -12);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* ============================================================================
+     5. ФОН ЗАТИШНОЇ КОМОРИ, ПОЛИЦІ ТА ДЕКОР
+     ============================================================================ */
+  function drawPantryBackground(ctx, w, h, theme, time, shelves) {
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, theme.wallTop);
+    bgGrad.addColorStop(0.55, theme.wallMid);
+    bgGrad.addColorStop(1, theme.wallBot);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const plankW = Math.max(70, w / 14);
+    ctx.strokeStyle = 'rgba(20, 10, 4, 0.35)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < w; x += plankW) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 210, 150, 0.04)';
+      ctx.beginPath();
+      ctx.moveTo(x + 2, 0);
+      ctx.lineTo(x + 2, h);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(20, 10, 4, 0.35)';
+    }
+
+    // Мідна лампа, що легенько гойдається
+    const lampX = w * 0.64;
+    const lampSwing = Math.sin(time * 0.9) * 0.04;
+    ctx.save();
+    ctx.translate(lampX, 0);
+    ctx.rotate(lampSwing);
+    ctx.strokeStyle = '#1f140d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, h * 0.07);
+    ctx.stroke();
+
+    const lg = ctx.createRadialGradient(0, h * 0.11, 5, 0, h * 0.16, h * 0.38);
+    lg.addColorStop(0, theme.lampGlow);
+    lg.addColorStop(1, 'rgba(255, 190, 90, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(0, h * 0.14, h * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+
+    const shadeGrad = ctx.createLinearGradient(-34, h * 0.07, 34, h * 0.11);
+    shadeGrad.addColorStop(0, '#804122');
+    shadeGrad.addColorStop(0.45, '#e08b55');
+    shadeGrad.addColorStop(1, '#592912');
+    ctx.fillStyle = shadeGrad;
+    ctx.beginPath();
+    ctx.moveTo(-12, h * 0.065);
+    ctx.lineTo(12, h * 0.065);
+    ctx.lineTo(36, h * 0.11);
+    ctx.lineTo(-36, h * 0.11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // В'язка часнику у правому верхньому куті
+    drawHangingGarlic(ctx, w * 0.92, 0, time, h * 0.0014);
+
+    // Дубові полиці
+    const shelfLeft = w * 0.31;
+    const shelfRight = w * 0.97;
+    const shelfW = shelfRight - shelfLeft;
+
+    shelves.forEach((sy) => {
+      const underSh = ctx.createLinearGradient(0, sy + 14, 0, sy + 42);
+      underSh.addColorStop(0, 'rgba(12, 6, 2, 0.55)');
+      underSh.addColorStop(1, 'rgba(12, 6, 2, 0)');
+      ctx.fillStyle = underSh;
+      ctx.fillRect(shelfLeft + 8, sy + 14, shelfW - 16, 28);
+
+      [shelfLeft + shelfW * 0.12, shelfRight - shelfW * 0.12].forEach((bx) => {
+        ctx.fillStyle = '#472813';
+        ctx.beginPath();
+        ctx.moveTo(bx - 10, sy + 14);
+        ctx.lineTo(bx + 10, sy + 14);
+        ctx.lineTo(bx + 6, sy + 36);
+        ctx.lineTo(bx - 6, sy + 36);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      const plankGrad = ctx.createLinearGradient(0, sy - 6, 0, sy + 16);
+      plankGrad.addColorStop(0, '#9c6638');
+      plankGrad.addColorStop(0.35, '#7a4b25');
+      plankGrad.addColorStop(1, '#4d2c12');
+      ctx.fillStyle = plankGrad;
+      ctx.beginPath();
+      ctx.roundRect(shelfLeft, sy - 4, shelfW, 18, 4);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 224, 170, 0.22)';
+      ctx.fillRect(shelfLeft + 4, sy - 3, shelfW - 8, 2.5);
+    });
+  }
+
+  function drawHangingGarlic(ctx, x, y, time, scale) {
+    const s = Math.max(0.7, scale);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(time * 1.15 + 1.2) * 0.045);
+    ctx.scale(s, s);
+    ctx.strokeStyle = '#bfa67a';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 120);
+    ctx.stroke();
+
+    for (let i = 0; i < 4; i++) {
+      const gy = 38 + i * 24;
+      const gx = (i % 2 === 0 ? -9 : 9);
+      const gg = ctx.createRadialGradient(gx - 3, gy - 3, 2, gx, gy, 14);
+      gg.addColorStop(0, '#f7f0e4');
+      gg.addColorStop(0.7, '#d9cbb4');
+      gg.addColorStop(1, '#a69379');
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 11, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawShelfProp(ctx, prop) {
+    ctx.save();
+    ctx.translate(prop.x, prop.y);
+    ctx.scale(prop.scale, prop.scale);
+
+    ctx.fillStyle = 'rgba(15, 7, 2, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (prop.type === 'copper_pot') {
+      const g = ctx.createLinearGradient(-28, -42, 28, 0);
+      g.addColorStop(0, '#783b1d');
+      g.addColorStop(0.35, '#e8955c');
+      g.addColorStop(0.75, '#b85c2c');
+      g.addColorStop(1, '#54240d');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(-26, -38, 52, 38, [4, 4, 14, 14]);
+      ctx.fill();
+      ctx.strokeStyle = '#c49345';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(-28, -24, 7, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(28, -24, 7, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+    } else if (prop.type === 'honey_jar') {
+      const g = ctx.createRadialGradient(-8, -24, 4, 0, -20, 28);
+      g.addColorStop(0, '#f2ca7e');
+      g.addColorStop(0.6, '#c98838');
+      g.addColorStop(1, '#7a4814');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, -18, 22, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c94338';
+      ctx.beginPath();
+      ctx.ellipse(0, -37, 17, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (prop.type === 'glass_jar') {
+      ctx.fillStyle = 'rgba(235, 222, 196, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(-18, -32, 36, 32, 6);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -46, 40, 46, 8);
+      ctx.stroke();
+      ctx.fillStyle = '#a87642';
+      ctx.beginPath();
+      ctx.roundRect(-13, -53, 26, 9, 3);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(-14, -41, 5, 34);
+    } else if (prop.type === 'cheese_wheel') {
+      const g = ctx.createLinearGradient(-32, -22, 32, 0);
+      g.addColorStop(0, '#f5c74c');
+      g.addColorStop(0.5, '#e0a326');
+      g.addColorStop(1, '#b57814');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(-30, -22, 60, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffe07d';
+      ctx.beginPath();
+      ctx.ellipse(0, -22, 30, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (prop.type === 'teacup') {
+      ctx.strokeStyle = '#d9ccb4';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(17, -14, 7, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+      const g = ctx.createLinearGradient(-18, -24, 18, 0);
+      g.addColorStop(0, '#f5efe1');
+      g.addColorStop(1, '#c4b59b');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(-18, -24, 36, 22, [2, 2, 14, 14]);
+      ctx.fill();
+      ctx.fillStyle = '#4c7399';
+      ctx.fillRect(-16, -18, 32, 3.5);
+    } else if (prop.type === 'flour_sack') {
+      const g = ctx.createRadialGradient(-6, -24, 5, 0, -20, 30);
+      g.addColorStop(0, '#ede2cc');
+      g.addColorStop(1, '#b8a586');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, -20, 24, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c4b191';
+      ctx.beginPath();
+      ctx.moveTo(-10, -38);
+      ctx.lineTo(-14, -48);
+      ctx.lineTo(14, -48);
+      ctx.lineTo(10, -38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#8c5628';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-11, -39);
+      ctx.lineTo(11, -39);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawTargetBoard(ctx, bx, by, bw, bh) {
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(-0.032);
+
+    ctx.fillStyle = 'rgba(12, 6, 2, 0.55)';
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2 + 8, -bh / 2 + 12, bw, bh, 14);
+    ctx.fill();
+
+    const frameGrad = ctx.createLinearGradient(-bw / 2, -bh / 2, bw / 2, bh / 2);
+    frameGrad.addColorStop(0, '#8a5730');
+    frameGrad.addColorStop(0.5, '#5e381c');
+    frameGrad.addColorStop(1, '#3d220e');
+    ctx.fillStyle = frameGrad;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 14);
+    ctx.fill();
+
+    const pad = 13;
+    const corkGrad = ctx.createRadialGradient(0, -bh * 0.1, 10, 0, 0, bh * 0.7);
+    corkGrad.addColorStop(0, '#e3c79b');
+    corkGrad.addColorStop(0.7, '#c7a26f');
+    corkGrad.addColorStop(1, '#9c7849');
+    ctx.fillStyle = corkGrad;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2 + pad, -bh / 2 + pad, bw - pad * 2, bh - pad * 2, 8);
+    ctx.fill();
+
+    // Клітчастий куточок тканини
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2 + pad, -bh / 2 + pad, bw - pad * 2, bh - pad * 2, 8);
+    ctx.clip();
+    ctx.translate(-bw / 2 + pad, bh / 2 - pad);
+    ctx.fillStyle = '#c43e33';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(54, 0);
+    ctx.lineTo(0, -54);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 240, 215, 0.35)';
+    for (let i = 0; i < 60; i += 12) {
+      ctx.fillRect(i, -60, 6, 60);
+      ctx.fillRect(0, -i - 6, 60, 6);
+    }
+    ctx.restore();
+
+    // Латунна кнопка зверху
+    const tackY = -bh / 2 + 24;
+    ctx.fillStyle = 'rgba(20, 10, 4, 0.45)';
+    ctx.beginPath();
+    ctx.arc(2, tackY + 3, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tackGrad = ctx.createRadialGradient(-3, tackY - 3, 1, 0, tackY, 9);
+    tackGrad.addColorStop(0, '#fff4b8');
+    tackGrad.addColorStop(0.5, '#d9a63c');
+    tackGrad.addColorStop(1, '#7d5410');
+    ctx.fillStyle = tackGrad;
+    ctx.beginPath();
+    ctx.arc(0, tackY, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawSunbeamsAndDust(ctx, w, h, theme, dustMotes, dt) {
+    ctx.save();
+    ctx.fillStyle = theme.beamColor;
+    for (let i = 0; i < 3; i++) {
+      const bx = w * (0.22 + i * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + w * 0.14, 0);
+      ctx.lineTo(bx - w * 0.08, h);
+      ctx.lineTo(bx - w * 0.24, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    dustMotes.forEach((m) => {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.y < -10) m.y = h + 10;
+      if (m.x > w + 10) m.x = -10;
+      if (m.x < -10) m.x = w + 10;
+      const alpha = 0.2 + Math.sin(m.phase + performance.now() * 0.0015) * 0.18;
+      ctx.fillStyle = `rgba(255, 238, 185, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  /* ============================================================================
+     6. СТАН ГРИ, РОЗМІЩЕННЯ ТА ГОЛОВНИЙ ЦИКЛ
+     ============================================================================ */
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const soundBtn = document.getElementById('soundBtn');
+  const soundIconOn = document.getElementById('soundIconOn');
+  const soundIconOff = document.getElementById('soundIconOff');
+  const nextBtn = document.getElementById('nextBtn');
+
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  let particles = [];
+  let dustMotes = [];
+  let roundCounter = 0;
+  let currentRound = null;
+  let roundLocked = false;
+  let transitionTimer = null;
+
+  const pointer = { x: 0, y: 0, active: false };
+
+  function initDustMotes() {
+    dustMotes = [];
+    for (let i = 0; i < 36; i++) {
+      dustMotes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1 + Math.random() * 2.2,
+        vx: (Math.random() - 0.35) * 14,
+        vy: -(5 + Math.random() * 14),
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function computeLayout(shelfMiceCount) {
+    const isNarrow = W < 760;
+    const shelves = isNarrow
+      ? [H * 0.36, H * 0.62, H * 0.87]
+      : [H * 0.32, H * 0.59, H * 0.86];
+
+    const boardW = Math.min(W * 0.24, H * 0.34, 290);
+    const boardH = Math.min(H * 0.54, boardW * 1.48);
+    const board = {
+      x: Math.max(boardW * 0.56, W * 0.155),
+      y: H * 0.52,
+      w: boardW,
+      h: boardH
+    };
+
+    const shelfLeft = W * 0.335;
+    const shelfRight = W * 0.945;
+    const shelfSpan = shelfRight - shelfLeft;
+
+    // Розподіл мишок по 3 полицях
+    const rowCounts = shelfMiceCount === 10 ? [3, 4, 3] : shelfMiceCount === 9 ? [3, 3, 3] : [3, 3, 2];
+    const baseScale = Math.max(0.75, Math.min(W / 1080, H / 640) * 1.28);
+    const targetScale = Math.max(1.05, Math.min(boardW / 120, boardH / 165) * 1.15);
+
+    const mouseSlots = [];
+    const propSlots = [];
+
+    shelves.forEach((sy, rowIdx) => {
+      const count = rowCounts[rowIdx];
+      const step = shelfSpan / count;
+      for (let i = 0; i < count; i++) {
+        const jitter = (Math.random() - 0.5) * Math.min(26, step * 0.18);
+        mouseSlots.push({
+          x: shelfLeft + step * (i + 0.5) + jitter,
+          y: sy - 3,
+          scale: baseScale
+        });
+      }
+      // Декоративний предмет між мишками або збоку полиці
+      const propX = rowIdx % 2 === 0
+        ? shelfLeft + step * 0.08
+        : shelfRight - step * 0.08;
+      propSlots.push({
+        x: propX,
+        y: sy - 2,
+        scale: baseScale * 0.72
+      });
+    });
+
+    return { shelves, board, mouseSlots, propSlots, targetScale };
+  }
+
+  function startNewRound() {
+    if (transitionTimer) {
+      clearTimeout(transitionTimer);
+      transitionTimer = null;
+    }
+    roundLocked = false;
+    roundCounter++;
+
+    const totalMice = W >= 1100 ? (Math.random() < 0.5 ? 10 : 9) : (W >= 820 ? 9 : 8);
+    const layout = computeLayout(totalMice);
+    const theme = LIGHTING_THEMES[roundCounter % LIGHTING_THEMES.length];
+
+    const targetTraits = generateTargetTraits();
+    const usedKeys = new Set([traitsKey(targetTraits)]);
+
+    const traitsList = [{ traits: targetTraits, isMatch: true }];
+    for (let i = 1; i < totalMice; i++) {
+      traitsList.push({
+        traits: generateNearMiss(targetTraits, usedKeys),
+        isMatch: false
+      });
+    }
+    const shuffledTraits = shuffle(traitsList);
+
+    const shelfMice = shuffledTraits.map((entry, idx) => ({
+      x: layout.mouseSlots[idx].x,
+      y: layout.mouseSlots[idx].y,
+      scale: layout.mouseSlots[idx].scale,
+      traits: entry.traits,
+      isMatch: entry.isMatch,
+      seed: Math.random() * 100,
+      hovered: false,
+      anim: null
+    }));
+
+    const targetMouse = {
+      x: layout.board.x,
+      y: layout.board.y + layout.board.h * 0.25,
+      scale: layout.targetScale,
+      traits: targetTraits,
+      isMatch: true,
+      seed: Math.random() * 100,
+      hovered: false,
+      anim: null
+    };
+
+    const propTypes = shuffle(['copper_pot', 'honey_jar', 'glass_jar', 'cheese_wheel', 'teacup', 'flour_sack']);
+    const props = layout.propSlots.map((slot, idx) => ({
+      ...slot,
+      type: propTypes[idx % propTypes.length]
+    }));
+
+    currentRound = {
+      theme,
+      shelves: layout.shelves,
+      board: layout.board,
+      targetMouse,
+      shelfMice,
+      props
+    };
+  }
+
+  function resizeCanvas() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    initDustMotes();
+
+    if (currentRound) {
+      // Перерахунок позицій без скидання поточного раунду
+      const layout = computeLayout(currentRound.shelfMice.length);
+      currentRound.shelves = layout.shelves;
+      currentRound.board = layout.board;
+      currentRound.targetMouse.x = layout.board.x;
+      currentRound.targetMouse.y = layout.board.y + layout.board.h * 0.25;
+      currentRound.targetMouse.scale = layout.targetScale;
+      currentRound.shelfMice.forEach((m, i) => {
+        if (layout.mouseSlots[i]) {
+          m.x = layout.mouseSlots[i].x;
+          m.y = layout.mouseSlots[i].y;
+          m.scale = layout.mouseSlots[i].scale;
+        }
+      });
+      currentRound.props.forEach((p, i) => {
+        if (layout.propSlots[i]) {
+          p.x = layout.propSlots[i].x;
+          p.y = layout.propSlots[i].y;
+          p.scale = layout.propSlots[i].scale;
+        }
+      });
+    }
+  }
+
+  function spawnParticles(x, y, type, count) {
+    const colors = {
+      flour: ['#fffaf0'],
+      crumb: ['#ffda29', '#e8a24a', '#ff7b54'],
+      sparkle: ['#ffe066', '#ffffff', '#ff9f43', '#ff6b81', '#54a0ff'],
+      note: ['#ffe066', '#ff9ff3', '#48dbfb', '#ff6b6b'],
+      heart: ['#ff4757', '#ff6b81', '#ffa502']
+    };
+    const palette = colors[type] || ['#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = type === 'flour'
+        ? 30 + Math.random() * 85
+        : 60 + Math.random() * 190;
+      const vx = Math.cos(angle) * speed;
+      const vy = Math.sin(angle) * speed - (type === 'crumb' ? 120 : 40);
+      const size = type === 'flour' ? 10 + Math.random() * 12 : 4 + Math.random() * 6;
+      const life = 0.65 + Math.random() * 0.75;
+      particles.push(new Particle(x, y, vx, vy, type, randChoice(palette), size, life));
+    }
+  }
+
+  function triggerWrongFeedback(mouse) {
+    const reactions = ['hop', 'sneeze', 'bashful', 'dizzy', 'juggle'];
+    const choice = randChoice(reactions);
+    mouse.anim = { type: choice, progress: 0, duration: choice === 'dizzy' ? 0.95 : 0.72 };
+
+    if (choice === 'hop') {
+      sound.playBoing();
+      spawnParticles(mouse.x, mouse.y - 10 * mouse.scale, 'crumb', 6);
+    } else if (choice === 'sneeze') {
+      sound.playSneeze();
+      spawnParticles(mouse.x, mouse.y - 36 * mouse.scale, 'flour', 12);
+    } else if (choice === 'bashful') {
+      sound.playGiggle();
+      spawnParticles(mouse.x, mouse.y - 48 * mouse.scale, 'heart', 4);
+    } else if (choice === 'dizzy') {
+      sound.playDizzy();
+    } else if (choice === 'juggle') {
+      sound.playSqueak(1.3, 0.1);
+      spawnParticles(mouse.x, mouse.y - 24 * mouse.scale, 'sparkle', 7);
+    }
+  }
+
+  function triggerVictoryFeedback(mouse) {
+    roundLocked = true;
+    const celebrations = ['celebrate_flip', 'celebrate_jig', 'celebrate_zoom', 'celebrate_spotlight'];
+    const celeb = celebrations[roundCounter % celebrations.length];
+
+    mouse.anim = { type: celeb, progress: 0, duration: 1.55 };
+    currentRound.targetMouse.anim = { type: 'celebrate_jig', progress: 0, duration: 1.55 };
+
+    currentRound.shelfMice.forEach((m) => {
+      if (m !== mouse) {
+        m.anim = { type: 'applause', progress: 0, duration: 1.4 };
+      }
+    });
+
+    sound.playVictory(roundCounter);
+    spawnParticles(mouse.x, mouse.y - 30 * mouse.scale, 'sparkle', 26);
+    spawnParticles(mouse.x, mouse.y - 40 * mouse.scale, 'note', 9);
+    spawnParticles(mouse.x, mouse.y - 35 * mouse.scale, 'heart', 8);
+    spawnParticles(currentRound.targetMouse.x, currentRound.targetMouse.y - 40 * currentRound.targetMouse.scale, 'sparkle', 14);
+
+    transitionTimer = setTimeout(() => {
+      startNewRound();
+    }, 1700);
+  }
+
+  function hitTestMouse(mouse, px, py) {
+    const r = 44 * mouse.scale;
+    const cy = mouse.y - 26 * mouse.scale;
+    return Math.hypot(px - mouse.x, py - cy) <= r;
+  }
+
+  function handlePointerMove(clientX, clientY) {
+    pointer.x = clientX;
+    pointer.y = clientY;
+    pointer.active = true;
+    if (!currentRound) return;
+
+    let anyHover = false;
+    currentRound.shelfMice.forEach((m) => {
+      const isOver = hitTestMouse(m, clientX, clientY);
+      if (isOver && !m.hovered && !roundLocked) {
+        sound.playSqueak(0.95 + Math.random() * 0.2, 0.035);
+      }
+      m.hovered = isOver;
+      if (isOver) anyHover = true;
+    });
+    currentRound.targetMouse.hovered = hitTestMouse(currentRound.targetMouse, clientX, clientY);
+    canvas.style.cursor = (anyHover || currentRound.targetMouse.hovered) ? 'pointer' : 'default';
+  }
+
+  function handlePointerDown(clientX, clientY) {
+    sound.init();
+    pointer.x = clientX;
+    pointer.y = clientY;
+    pointer.active = true;
+    if (!currentRound || roundLocked) return;
+
+    // Клік по мишці-зразку — милий писк і підстрибування
+    if (hitTestMouse(currentRound.targetMouse, clientX, clientY)) {
+      currentRound.targetMouse.anim = { type: 'hop', progress: 0, duration: 0.55 };
+      sound.playSqueak(1.15, 0.09);
+      return;
+    }
+
+    // Перевірка мишок на полицях (у зворотному порядку малювання)
+    for (let i = currentRound.shelfMice.length - 1; i >= 0; i--) {
+      const m = currentRound.shelfMice[i];
+      if (hitTestMouse(m, clientX, clientY)) {
+        if (m.isMatch) {
+          triggerVictoryFeedback(m);
+        } else {
+          triggerWrongFeedback(m);
+        }
+        return;
+      }
+    }
+  }
+
+  // Події миші та дотику
+  canvas.addEventListener('mousemove', (e) => handlePointerMove(e.clientX, e.clientY));
+  canvas.addEventListener('mouseleave', () => {
+    pointer.active = false;
+    if (currentRound) {
+      currentRound.shelfMice.forEach(m => { m.hovered = false; });
+      currentRound.targetMouse.hovered = false;
+    }
+  });
+  canvas.addEventListener('mousedown', (e) => handlePointerDown(e.clientX, e.clientY));
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0) {
+      e.preventDefault();
+      handlePointerDown(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+
+  // Кнопки керування
+  soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const muted = sound.toggleMute();
+    soundIconOn.style.display = muted ? 'none' : 'block';
+    soundIconOff.style.display = muted ? 'block' : 'none';
+    if (!muted) sound.playWoodClick();
+  });
+
+  nextBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.playWoodClick();
+    startNewRound();
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+
+  // Головний цикл анімації
+  let lastTime = performance.now();
+  function gameLoop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const time = now * 0.001;
+
+    if (currentRound) {
+      // Оновлення анімацій мишок
+      const allMice = [currentRound.targetMouse, ...currentRound.shelfMice];
+      allMice.forEach((m) => {
+        if (m.anim) {
+          m.anim.progress += dt / m.anim.duration;
+          if (m.anim.progress >= 1) {
+            m.anim = null;
+          }
+        }
+      });
+
+      // 1. Фон, полиці, лампа, часник
+      drawPantryBackground(ctx, W, H, currentRound.theme, time, currentRound.shelves);
+
+      // 2. Декор на полицях
+      currentRound.props.forEach((p) => drawShelfProp(ctx, p));
+
+      // 3. Сонячні промені та пилинки ПОЗАДУ мишок (щоб не спотворювати кольори)
+      drawSunbeamsAndDust(ctx, W, H, currentRound.theme, dustMotes, dt);
+
+      // 4. Коркова дошка та мишка-зразок ліворуч
+      const b = currentRound.board;
+      drawTargetBoard(ctx, b.x, b.y, b.w, b.h);
+      drawMouse(ctx, currentRound.targetMouse, time, pointer, true);
+
+      // 5. Мишки на полицях (святкуюча мишка малюється поверх інших)
+      const normalMice = currentRound.shelfMice.filter(m => !(m.anim && m.anim.type.startsWith('celebrate')));
+      const celebMice = currentRound.shelfMice.filter(m => m.anim && m.anim.type.startsWith('celebrate'));
+      normalMice.forEach((m) => drawMouse(ctx, m, time, pointer, false));
+      celebMice.forEach((m) => drawMouse(ctx, m, time, pointer, false));
+
+      // 6. Активні частинки
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.update(dt);
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+        } else {
+          p.draw(ctx);
+        }
+      }
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  window.onload = function () {
+    resizeCanvas();
+    startNewRound();
+    lastTime = performance.now();
+    requestAnimationFrame(gameLoop);
+  };
+})();
+</script>
+</body>
+</html>
