@@ -1,0 +1,2067 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>◈</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #1a1226;
+      touch-action: manipulation;
+    }
+
+    #game-root {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Full-bleed living SVG background & characters */
+    #scene-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    /* Ambient fireflies / dust canvas (behind UI, above background) */
+    #ambient-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Interactive UI Layer (Billboard, Totem, Spray Cans, Next Button) */
+    #ui-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 5;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2.2vh 3vw 1.8vh 3vw;
+    }
+
+    /* Top-right Next Button */
+    #next-btn {
+      position: absolute;
+      top: 2.8vh;
+      right: 2.4vw;
+      width: clamp(54px, 5.2vw, 82px);
+      height: clamp(54px, 5.2vw, 82px);
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      pointer-events: auto;
+      z-index: 20;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+      filter: drop-shadow(0 8px 14px rgba(10, 6, 20, 0.55));
+    }
+
+    #next-btn:hover {
+      transform: scale(1.1) rotate(6deg);
+      filter: drop-shadow(0 12px 18px rgba(255, 190, 60, 0.45));
+    }
+
+    #next-btn:active {
+      transform: scale(0.92) rotate(-4deg);
+    }
+
+    /* Center Stage: Rule Totem + Billboard */
+    #center-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2.2vh;
+      width: min(46vw, 82vh);
+      pointer-events: none;
+    }
+
+    #billboard-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10.6;
+      transform-origin: center center;
+      filter: drop-shadow(0 22px 32px rgba(8, 4, 18, 0.65));
+    }
+
+    #billboard-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      overflow: visible;
+    }
+
+    /* Rule Totem overlapping top center of billboard */
+    #totem-wrap {
+      position: relative;
+      width: clamp(110px, 11.5vw, 180px);
+      height: clamp(72px, 7.6vw, 118px);
+      margin-bottom: -3.2vh;
+      z-index: 10;
+      filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    #totem-wrap.pop {
+      animation: totemPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes totemPop {
+      0% { transform: scale(0.72) rotate(-8deg); }
+      55% { transform: scale(1.14) rotate(4deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    /* Billboard animations */
+    .shake-wrong {
+      animation: billboardShake 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+
+    @keyframes billboardShake {
+      0%, 100% { transform: translateX(0) rotate(0deg); }
+      15% { transform: translateX(-16px) rotate(-1.6deg); }
+      32% { transform: translateX(14px) rotate(1.4deg); }
+      48% { transform: translateX(-11px) rotate(-1.1deg); }
+      66% { transform: translateX(8px) rotate(0.8deg); }
+      82% { transform: translateX(-4px) rotate(-0.3deg); }
+    }
+
+    .pop-correct {
+      animation: billboardPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes billboardPop {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+
+    .object-enter {
+      animation: objEnter 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+    }
+
+    @keyframes objEnter {
+      0% { opacity: 0; transform: scale(0.55) rotate(-9deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+
+    /* Paint shimmer hint (Mode 1 wrong answer) */
+    .hint-paint-shimmer {
+      animation: paintShimmer 0.65s ease-in-out;
+    }
+
+    @keyframes paintShimmer {
+      0% { filter: brightness(1) saturate(1); }
+      30% { filter: brightness(1.55) saturate(1.5) drop-shadow(0 0 18px rgba(255,255,255,0.6)); }
+      65% { filter: brightness(1.35) saturate(1.35); }
+      100% { filter: brightness(1) saturate(1); }
+    }
+
+    /* Real-world ghost hint (Mode 2 wrong answer) */
+    #hint-ghost-layer {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hint-ghost-pulse {
+      animation: ghostPulse 0.45s ease-out forwards;
+    }
+
+    @keyframes ghostPulse {
+      0% { opacity: 0; transform: scale(0.98); }
+      25% { opacity: 0.92; transform: scale(1.04); }
+      70% { opacity: 0.72; transform: scale(1.02); }
+      100% { opacity: 0; transform: scale(1.06); }
+    }
+
+    /* Mode 2 imagination dashed aura */
+    @keyframes dashOrbit {
+      to { stroke-dashoffset: -48; }
+    }
+    .aura-dash {
+      animation: dashOrbit 2.4s linear infinite;
+    }
+
+    /* Spray Cans Curved Arc Dock */
+    #cans-dock {
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: clamp(12px, 2.2vw, 34px);
+      width: min(74vw, 1120px);
+      height: clamp(125px, 21vh, 215px);
+      padding-bottom: 0.6vh;
+      pointer-events: none;
+    }
+
+    .spray-can-btn {
+      position: relative;
+      width: clamp(68px, 7.6vw, 118px);
+      height: clamp(115px, 18.5vh, 190px);
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      pointer-events: auto;
+      padding: 0;
+      transform-origin: bottom center;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+      filter: drop-shadow(0 12px 14px rgba(10, 5, 20, 0.62));
+    }
+
+    /* Ergonomic curved arc offsets */
+    .spray-can-btn[data-arc="0"] { transform: translateY(22px) rotate(-7deg); }
+    .spray-can-btn[data-arc="1"] { transform: translateY(8px) rotate(-3.5deg); }
+    .spray-can-btn[data-arc="2"] { transform: translateY(0px) rotate(-1deg); }
+    .spray-can-btn[data-arc="3"] { transform: translateY(0px) rotate(1deg); }
+    .spray-can-btn[data-arc="4"] { transform: translateY(8px) rotate(3.5deg); }
+    .spray-can-btn[data-arc="5"] { transform: translateY(22px) rotate(7deg); }
+
+    .spray-can-btn:hover {
+      transform: translateY(-18px) rotate(-4deg) scale(1.09);
+      filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.7));
+      z-index: 12;
+    }
+
+    .spray-can-btn:active {
+      transform: translateY(-8px) scale(0.96);
+    }
+
+    .spray-can-btn.can-jump {
+      animation: canJumpSpray 0.55s cubic-bezier(0.22, 1.4, 0.36, 1);
+      z-index: 15;
+    }
+
+    @keyframes canJumpSpray {
+      0% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(-38px) rotate(-6deg) scale(1.14); }
+      65% { transform: translateY(-28px) rotate(3deg) scale(1.08); }
+      100% { transform: translateY(0) scale(1); }
+    }
+
+    .spray-can-btn.can-cough {
+      animation: canCough 0.38s ease-in-out;
+    }
+
+    @keyframes canCough {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      30% { transform: translateY(6px) rotate(8deg) scale(0.94); }
+      65% { transform: translateY(-4px) rotate(-5deg) scale(1.02); }
+    }
+
+    /* Foreground FX Canvas (Particles, Spray Mist, Smoke Puffs) */
+    #fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-root">
+    <!-- 1. LIVING STORYTELLING ROOFTOP SVG SCENE -->
+    <svg id="scene-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <!-- Golden-hour twilight sky -->
+        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1c1638" />
+          <stop offset="28%" stop-color="#3c2659" />
+          <stop offset="58%" stop-color="#8f3f65" />
+          <stop offset="82%" stop-color="#df7356" />
+          <stop offset="100%" stop-color="#f7b267" />
+        </linearGradient>
+
+        <!-- Sunset glow orb -->
+        <radialGradient id="sunGlow" cx="50%" cy="62%" r="48%">
+          <stop offset="0%" stop-color="#ffd97d" stop-opacity="0.55" />
+          <stop offset="45%" stop-color="#f28482" stop-opacity="0.22" />
+          <stop offset="100%" stop-color="#3c2659" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- Terracotta & indigo painted brick wall gradient -->
+        <linearGradient id="wallGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#38254c" />
+          <stop offset="48%" stop-color="#5a2e42" />
+          <stop offset="100%" stop-color="#2c1d3e" />
+        </linearGradient>
+
+        <!-- Brick pattern -->
+        <pattern id="brickPattern" width="84" height="42" patternUnits="userSpaceOnUse">
+          <rect width="84" height="42" fill="none" />
+          <rect x="2" y="2" width="38" height="17" rx="2" fill="#7c3a44" fill-opacity="0.22" stroke="#1b1028" stroke-opacity="0.35" stroke-width="1.5" />
+          <rect x="44" y="2" width="38" height="17" rx="2" fill="#462b5c" fill-opacity="0.26" stroke="#1b1028" stroke-opacity="0.35" stroke-width="1.5" />
+          <rect x="22" y="23" width="38" height="17" rx="2" fill="#994b45" fill-opacity="0.2" stroke="#1b1028" stroke-opacity="0.35" stroke-width="1.5" />
+          <rect x="-18" y="23" width="38" height="17" rx="2" fill="#3a254d" fill-opacity="0.24" stroke="#1b1028" stroke-opacity="0.35" stroke-width="1.5" />
+          <rect x="64" y="23" width="38" height="17" rx="2" fill="#3a254d" fill-opacity="0.24" stroke="#1b1028" stroke-opacity="0.35" stroke-width="1.5" />
+        </pattern>
+
+        <!-- Rooftop floor gradient -->
+        <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#291d3a" />
+          <stop offset="100%" stop-color="#140e20" />
+        </linearGradient>
+
+        <!-- Edison bulb warm glow -->
+        <radialGradient id="bulbGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#fff4b8" stop-opacity="0.95" />
+          <stop offset="35%" stop-color="#ffbe55" stop-opacity="0.48" />
+          <stop offset="100%" stop-color="#ff8c42" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- Wooden crate gradient -->
+        <linearGradient id="crateWood" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#c4743e" />
+          <stop offset="50%" stop-color="#9e522b" />
+          <stop offset="100%" stop-color="#6b321c" />
+        </linearGradient>
+
+        <!-- Barrel gradient -->
+        <linearGradient id="barrelGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#1b3a5c" />
+          <stop offset="35%" stop-color="#2e6f95" />
+          <stop offset="70%" stop-color="#1e4970" />
+          <stop offset="100%" stop-color="#10253d" />
+        </linearGradient>
+
+        <!-- Cat fur gradients (warm ginger-tabby street cat) -->
+        <linearGradient id="catFur" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f29e4c" />
+          <stop offset="55%" stop-color="#d97236" />
+          <stop offset="100%" stop-color="#a84a24" />
+        </linearGradient>
+        <linearGradient id="catBelly" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fce0b8" />
+          <stop offset="100%" stop-color="#e8b882" />
+        </linearGradient>
+
+        <!-- Skateboard deck gradient -->
+        <linearGradient id="skateDeck" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ff4da6" />
+          <stop offset="50%" stop-color="#ffbe0b" />
+          <stop offset="100%" stop-color="#00bbf9" />
+        </linearGradient>
+
+        <!-- Foliage gradients -->
+        <linearGradient id="leafDark" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2b7a4b" />
+          <stop offset="100%" stop-color="#154734" />
+        </linearGradient>
+        <linearGradient id="leafLight" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#48b86a" />
+          <stop offset="100%" stop-color="#216e43" />
+        </linearGradient>
+      </defs>
+
+      <!-- SKY -->
+      <rect width="1600" height="900" fill="url(#skyGrad)" />
+      <rect width="1600" height="900" fill="url(#sunGlow)" />
+
+      <!-- DRIFTING CLOUDS -->
+      <g id="clouds-layer" opacity="0.52">
+        <g id="cloud-1">
+          <path d="M120 175 Q150 135 205 148 Q240 115 295 138 Q340 135 358 170 Q378 190 340 202 L135 202 Q95 198 120 175 Z" fill="#f7a072" opacity="0.55" />
+        </g>
+        <g id="cloud-2">
+          <path d="M680 120 Q715 88 770 102 Q815 74 875 96 Q920 96 936 126 Q952 146 912 152 L695 152 Q655 148 680 120 Z" fill="#e07a7a" opacity="0.45" />
+        </g>
+        <g id="cloud-3">
+          <path d="M1180 185 Q1218 148 1275 162 Q1322 132 1378 156 Q1425 158 1440 188 Q1455 208 1412 214 L1195 214 Q1158 210 1180 185 Z" fill="#f4a261" opacity="0.5" />
+        </g>
+      </g>
+
+      <!-- DISTANT GLIDING BIRDS -->
+      <g id="birds-layer" fill="none" stroke="#2c193d" stroke-width="3" stroke-linecap="round" opacity="0.72">
+        <path id="bird-1" d="M-14 4 Q-7 -6 0 2 Q7 -6 14 4" />
+        <path id="bird-2" d="M-11 3 Q-5 -5 0 2 Q5 -5 11 3" />
+        <path id="bird-3" d="M-9 2 Q-4 -4 0 1 Q4 -4 9 2" />
+      </g>
+
+      <!-- DISTANT CITY ROOFTOPS SILHOUETTE -->
+      <g id="city-skyline" opacity="0.82">
+        <path d="M0 540 L0 360 L65 360 L65 310 L135 310 L135 390 L195 390 L195 280 L230 255 L265 280 L265 375 L350 375 L350 325 L430 325 L430 410 L540 410 L540 345 L615 345 L615 430 L1020 430 L1020 355 L1105 355 L1105 300 L1185 300 L1185 375 L1265 375 L1265 265 L1310 265 L1310 245 L1340 245 L1340 265 L1380 265 L1380 350 L1470 350 L1470 315 L1555 315 L1555 380 L1600 380 L1600 540 Z" fill="#2a1b3d" />
+        <!-- Warm lit distant windows -->
+        <g fill="#ffcf70" opacity="0.55">
+          <rect x="82" y="335" width="12" height="16" rx="2" />
+          <rect x="104" y="335" width="12" height="16" rx="2" />
+          <rect x="212" y="302" width="12" height="18" rx="2" />
+          <rect x="234" y="302" width="12" height="18" rx="2" />
+          <rect x="372" y="348" width="14" height="14" rx="2" />
+          <rect x="1125" y="322" width="12" height="16" rx="2" />
+          <rect x="1150" y="322" width="12" height="16" rx="2" />
+          <rect x="1285" y="295" width="14" height="18" rx="2" />
+          <rect x="1312" y="295" width="14" height="18" rx="2" />
+          <rect x="1492" y="338" width="12" height="15" rx="2" />
+        </g>
+      </g>
+
+      <!-- MAIN ROOFTOP PARAPET & PAINTED BRICK WALL -->
+      <g id="courtyard-wall">
+        <rect x="0" y="455" width="1600" height="315" fill="url(#wallGrad)" />
+        <rect x="0" y="455" width="1600" height="315" fill="url(#brickPattern)" />
+        <!-- Subtle geometric street-art mural accents on the brick wall -->
+        <g opacity="0.22">
+          <polygon points="85,480 220,565 110,660" fill="#ff7b00" />
+          <circle cx="245" cy="540" r="46" fill="none" stroke="#ffd100" stroke-width="8" stroke-dasharray="18 10" />
+          <polygon points="1360,485 1515,525 1435,665" fill="#00bbf9" />
+          <path d="M1280 560 L1340 520 L1400 560 L1460 520" fill="none" stroke="#ff4da6" stroke-width="9" stroke-linecap="round" />
+        </g>
+        <!-- Concrete wall coping ledge -->
+        <rect x="0" y="444" width="1600" height="22" rx="4" fill="#46325c" />
+        <rect x="0" y="444" width="1600" height="6" fill="#7d5a8a" opacity="0.55" />
+      </g>
+
+      <!-- ROOFTOP COURTYARD FLOOR -->
+      <g id="courtyard-floor">
+        <rect x="0" y="750" width="1600" height="150" fill="url(#floorGrad)" />
+        <!-- Subtle painted concrete tiles -->
+        <line x1="0" y1="750" x2="1600" y2="750" stroke="#5b3d70" stroke-width="4" />
+        <path d="M220 750 L140 900 M520 750 L480 900 M1080 750 L1120 900 M1380 750 L1460 900" stroke="#35234a" stroke-width="3" opacity="0.6" />
+      </g>
+
+      <!-- CLIMBING IVY & MONSTERA VINES (SWAYING) -->
+      <g id="vines-left" transform-origin="0 440">
+        <path d="M-10 380 Q45 450 28 545 Q15 625 65 695" fill="none" stroke="#1c5437" stroke-width="7" stroke-linecap="round" />
+        <path d="M28 430 Q85 405 112 455 Q68 475 28 430 Z" fill="url(#leafLight)" />
+        <path d="M35 495 Q-15 495 -20 550 Q35 555 35 495 Z" fill="url(#leafDark)" />
+        <path d="M24 555 Q92 545 106 602 Q52 618 24 555 Z" fill="url(#leafLight)" />
+        <path d="M52 630 Q118 628 124 678 Q68 688 52 630 Z" fill="url(#leafDark)" />
+        <!-- Monstera leaf top left -->
+        <path d="M-15 240 Q70 215 115 285 Q125 355 52 382 Q-20 365 -15 240 Z" fill="url(#leafDark)" />
+        <path d="M22 260 Q68 272 95 312" fill="none" stroke="#48b86a" stroke-width="3" opacity="0.55" />
+      </g>
+
+      <g id="vines-right" transform-origin="1600 440">
+        <path d="M1610 370 Q1545 445 1568 540 Q1585 620 1530 695" fill="none" stroke="#1c5437" stroke-width="7" stroke-linecap="round" />
+        <path d="M1568 425 Q1508 400 1484 452 Q1530 472 1568 425 Z" fill="url(#leafLight)" />
+        <path d="M1564 510 Q1502 518 1488 575 Q1542 585 1564 510 Z" fill="url(#leafDark)" />
+        <path d="M1556 598 Q1495 592 1482 648 Q1535 658 1556 598 Z" fill="url(#leafLight)" />
+        <!-- Monstera leaf top right -->
+        <path d="M1615 225 Q1520 205 1480 278 Q1472 348 1548 375 Q1620 355 1615 225 Z" fill="url(#leafDark)" />
+      </g>
+
+      <!-- WARM SWAYING EDISON STRING LIGHTS -->
+      <g id="string-lights" transform-origin="800 0">
+        <path d="M-20 42 Q400 145 800 72 Q1200 145 1620 42" fill="none" stroke="#1c1229" stroke-width="4" />
+        <!-- Bulbs along the wire -->
+        <g id="bulbs-group">
+          <g transform="translate(145, 78)"><circle r="34" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(330, 108)"><circle r="38" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(530, 106)"><circle r="36" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(720, 82)"><circle r="32" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(915, 86)"><circle r="34" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(1110, 108)"><circle r="38" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(1310, 100)"><circle r="36" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+          <g transform="translate(1485, 72)"><circle r="32" fill="url(#bulbGlow)" /><rect x="-4" y="-8" width="8" height="9" rx="2" fill="#2c2238" /><ellipse cx="0" cy="7" rx="7" ry="10" fill="#ffe89e" /></g>
+        </g>
+      </g>
+
+      <!-- LEFT PROP: COLORFUL PAINTED WOODEN CRATE -->
+      <g id="wooden-crate" transform="translate(95, 628)">
+        <!-- Shadow -->
+        <ellipse cx="115" cy="175" rx="125" ry="20" fill="#0d0716" opacity="0.58" />
+        <!-- Crate body -->
+        <rect x="12" y="16" width="206" height="154" rx="8" fill="url(#crateWood)" stroke="#421d10" stroke-width="4" />
+        <!-- Horizontal slats -->
+        <rect x="22" y="28" width="186" height="36" rx="4" fill="#b86535" stroke="#522614" stroke-width="2.5" />
+        <rect x="22" y="74" width="186" height="36" rx="4" fill="#c97740" stroke="#522614" stroke-width="2.5" />
+        <rect x="22" y="120" width="186" height="36" rx="4" fill="#a8582c" stroke="#522614" stroke-width="2.5" />
+        <!-- Colorful street-art paint drips on crate -->
+        <path d="M35 28 L95 28 L95 48 Q84 62 76 46 Q66 72 58 46 Q46 58 35 44 Z" fill="#00bbf9" opacity="0.88" />
+        <path d="M135 28 L195 28 L195 45 Q182 65 174 44 Q162 56 152 42 L135 42 Z" fill="#ff4da6" opacity="0.85" />
+        <circle cx="172" cy="136" r="11" fill="#ffd100" opacity="0.85" />
+        <polygon points="48,146 66,124 84,146" fill="#2dc653" opacity="0.85" />
+        <!-- Corner nails -->
+        <g fill="#2b160e">
+          <circle cx="30" cy="36" r="3" /><circle cx="198" cy="36" r="3" />
+          <circle cx="30" cy="148" r="3" /><circle cx="198" cy="148" r="3" />
+        </g>
+      </g>
+
+      <!-- LEFT CHARACTER: EXPRESSIVE ANIMATED STREET CAT -->
+      <g id="street-cat" transform="translate(205, 642)">
+        <!-- Dynamic multi-segment sin-wave tail -->
+        <path id="cat-tail" d="M-42 -22 Q-95 -45 -105 -105 Q-112 -145 -85 -158" fill="none" stroke="#c9652c" stroke-width="18" stroke-linecap="round" />
+        <path id="cat-tail-stripe" d="M-42 -22 Q-95 -45 -105 -105 Q-112 -145 -85 -158" fill="none" stroke="#7d3114" stroke-width="18" stroke-linecap="round" stroke-dasharray="10 18" opacity="0.45" />
+
+        <!-- Cat Body Group (breathes & jumps) -->
+        <g id="cat-body-group">
+          <!-- Torso -->
+          <path d="M-48 0 C-56 -65 -42 -128 0 -132 C42 -128 56 -65 48 0 Z" fill="url(#catFur)" stroke="#5c2510" stroke-width="3.5" />
+          <!-- Cream Chest/Belly -->
+          <path d="M-24 -6 C-28 -52 -20 -95 0 -98 C20 -95 28 -52 24 -6 Z" fill="url(#catBelly)" />
+          <!-- Tabby chest stripes -->
+          <path d="M-42 -78 Q-28 -74 -20 -82 M42 -78 Q28 -74 20 -82 M-45 -52 Q-30 -48 -24 -56 M45 -52 Q30 -48 24 -56" fill="none" stroke="#8a3818" stroke-width="4" stroke-linecap="round" opacity="0.65" />
+
+          <!-- Front Paws -->
+          <g id="cat-paw-left">
+            <ellipse cx="-22" cy="0" rx="16" ry="11" fill="#fce0b8" stroke="#5c2510" stroke-width="3" />
+          </g>
+          <g id="cat-paw-right">
+            <ellipse cx="22" cy="0" rx="16" ry="11" fill="#fce0b8" stroke="#5c2510" stroke-width="3" />
+          </g>
+
+          <!-- Cool Street Bandana Collar -->
+          <path d="M-36 -116 Q0 -100 36 -116 L24 -94 Q0 -76 -24 -94 Z" fill="#00bbf9" stroke="#18344a" stroke-width="3" />
+          <polygon points="0,-96 7,-84 0,-78 -7,-84" fill="#ffd100" />
+
+          <!-- Cat Head Group (tilts on mistake / bobs on breathe) -->
+          <g id="cat-head-group" transform="translate(0, -148)">
+            <!-- Left Ear -->
+            <g id="cat-ear-left" transform-origin="-32 -16">
+              <path d="M-42 -12 L-54 -62 L-14 -36 Z" fill="url(#catFur)" stroke="#5c2510" stroke-width="3.5" stroke-linejoin="round" />
+              <path d="M-39 -19 L-46 -49 L-22 -34 Z" fill="#f4978e" />
+            </g>
+            <!-- Right Ear -->
+            <g id="cat-ear-right" transform-origin="32 -16">
+              <path d="M42 -12 L54 -62 L14 -36 Z" fill="url(#catFur)" stroke="#5c2510" stroke-width="3.5" stroke-linejoin="round" />
+              <path d="M39 -19 L46 -49 L22 -34 Z" fill="#f4978e" />
+            </g>
+
+            <!-- Head Shape -->
+            <ellipse cx="0" cy="0" rx="50" ry="42" fill="url(#catFur)" stroke="#5c2510" stroke-width="3.5" />
+            <!-- Forehead tabby M-stripes -->
+            <path d="M-12 -36 L-8 -22 M0 -39 L0 -20 M12 -36 L8 -22" stroke="#8a3818" stroke-width="4" stroke-linecap="round" />
+            <!-- Muzzle -->
+            <ellipse cx="-12" cy="14" rx="15" ry="11" fill="#fce0b8" />
+            <ellipse cx="12" cy="14" rx="15" ry="11" fill="#fce0b8" />
+
+            <!-- Eyes (with cursor-tracking pupils & blink lids) -->
+            <g id="cat-eyes">
+              <!-- Left Eye -->
+              <ellipse cx="-19" cy="-4" rx="12" ry="13" fill="#e9f59d" stroke="#421c0d" stroke-width="2.5" />
+              <g id="pupil-left">
+                <ellipse cx="-19" cy="-4" rx="5.5" ry="9" fill="#17121c" />
+                <circle cx="-21.5" cy="-8" r="2.6" fill="#fff6d6" />
+              </g>
+              <path id="eyelid-left" d="M-32 -4 Q-19 -20 -6 -4 Z" fill="#d97236" opacity="0" />
+
+              <!-- Right Eye -->
+              <ellipse cx="19" cy="-4" rx="12" ry="13" fill="#e9f59d" stroke="#421c0d" stroke-width="2.5" />
+              <g id="pupil-right">
+                <ellipse cx="19" cy="-4" rx="5.5" ry="9" fill="#17121c" />
+                <circle cx="16.5" cy="-8" r="2.6" fill="#fff6d6" />
+              </g>
+              <path id="eyelid-right" d="M6 -4 Q19 -20 32 -4 Z" fill="#d97236" opacity="0" />
+            </g>
+
+            <!-- Nose & Smile -->
+            <polygon points="-7,6 7,6 0,13" fill="#e06377" stroke="#5c2510" stroke-width="1.8" stroke-linejoin="round" />
+            <path d="M-11 16 Q-5 23 0 16 Q5 23 11 16" fill="none" stroke="#5c2510" stroke-width="2.6" stroke-linecap="round" />
+
+            <!-- Whiskers -->
+            <g stroke="#fce0b8" stroke-width="2" stroke-linecap="round" opacity="0.85">
+              <line x1="-28" y1="10" x2="-64" y2="5" />
+              <line x1="-28" y1="16" x2="-66" y2="18" />
+              <line x1="28" y1="10" x2="64" y2="5" />
+              <line x1="28" y1="16" x2="66" y2="18" />
+            </g>
+
+            <!-- Cool Sunglasses (slide down on celebration!) -->
+            <g id="cat-shades" transform="translate(0, -65)" opacity="0">
+              <path d="M-46 -12 L-4 -12 L-8 8 Q-25 14 -42 6 Z" fill="#181224" stroke="#ffd100" stroke-width="3" />
+              <path d="M4 -12 L46 -12 L42 6 Q25 14 8 8 Z" fill="#181224" stroke="#ffd100" stroke-width="3" />
+              <line x1="-5" y1="-8" x2="5" y2="-8" stroke="#ffd100" stroke-width="3.5" />
+              <line x1="-38" y1="-6" x2="-24" y2="4" stroke="#00f5d4" stroke-width="3" opacity="0.7" />
+              <line x1="12" y1="-6" x2="26" y2="4" stroke="#ff4da6" stroke-width="3" opacity="0.7" />
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- RIGHT PROP: PATTERNED BARREL & ANIMATED SKATEBOARD -->
+      <g id="right-props" transform="translate(1315, 575)">
+        <!-- Floor Shadow -->
+        <ellipse cx="95" cy="222" rx="135" ry="22" fill="#0d0716" opacity="0.6" />
+
+        <!-- Patterned Street-Art Barrel -->
+        <g id="barrel">
+          <rect x="42" y="25" width="136" height="192" rx="14" fill="url(#barrelGrad)" stroke="#0d1e30" stroke-width="4" />
+          <!-- Barrel ribs -->
+          <rect x="38" y="64" width="144" height="11" rx="5" fill="#16324f" stroke="#0d1e30" stroke-width="2" />
+          <rect x="38" y="138" width="144" height="11" rx="5" fill="#16324f" stroke="#0d1e30" stroke-width="2" />
+          <!-- Street-art zigzag stripe -->
+          <path d="M46 98 L68 84 L90 112 L112 84 L134 112 L156 84 L174 98" fill="none" stroke="#ffd100" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="82" cy="176" r="14" fill="#ff4da6" opacity="0.85" />
+          <circle cx="136" cy="172" r="10" fill="#2dc653" opacity="0.85" />
+          <!-- Top rim -->
+          <ellipse cx="110" cy="27" rx="68" ry="12" fill="#24537a" stroke="#0d1e30" stroke-width="3.5" />
+        </g>
+
+        <!-- Leaning Animated Skateboard -->
+        <g id="skateboard-group" transform="translate(18, 128) rotate(-18)" transform-origin="0 40">
+          <!-- Deck -->
+          <rect x="-28" y="-108" width="56" height="205" rx="28" fill="url(#skateDeck)" stroke="#231233" stroke-width="4" />
+          <!-- Deck graphic stripes -->
+          <path d="M-24 -35 L24 -65 M-24 10 L24 -20 M-24 55 L24 25" stroke="#1b1028" stroke-width="8" opacity="0.45" />
+          <circle cx="0" cy="-6" r="16" fill="#231233" opacity="0.7" />
+          <polygon points="0,-16 10,4 -10,4" fill="#ffd100" />
+          <!-- Top Truck & Spinning Wheel -->
+          <rect x="-34" y="-66" width="68" height="10" rx="4" fill="#b8c0d4" stroke="#231233" stroke-width="2.5" />
+          <g id="wheel-top" transform="translate(-32, -61)">
+            <circle r="13" fill="#ff7b00" stroke="#231233" stroke-width="3" />
+            <circle r="5" fill="#ffd100" />
+            <line x1="-8" y1="0" x2="8" y2="0" stroke="#231233" stroke-width="2" />
+            <line x1="0" y1="-8" x2="0" y2="8" stroke="#231233" stroke-width="2" />
+          </g>
+          <!-- Bottom Truck & Spinning Wheel -->
+          <rect x="-34" y="42" width="68" height="10" rx="4" fill="#b8c0d4" stroke="#231233" stroke-width="2.5" />
+          <g id="wheel-bottom" transform="translate(-32, 47)">
+            <circle r="13" fill="#2dc653" stroke="#231233" stroke-width="3" />
+            <circle r="5" fill="#ffd100" />
+            <line x1="-8" y1="0" x2="8" y2="0" stroke="#231233" stroke-width="2" />
+            <line x1="0" y1="-8" x2="0" y2="8" stroke="#231233" stroke-width="2" />
+          </g>
+        </g>
+      </g>
+    </svg>
+
+    <!-- 2. AMBIENT FIREFLIES / DUST CANVAS -->
+    <canvas id="ambient-canvas"></canvas>
+
+    <!-- 3. INTERACTIVE UI LAYER -->
+    <div id="ui-layer">
+      <!-- Top-Right Icon-Only "Next" Button -->
+      <button id="next-btn" aria-label="Next">
+        <svg viewBox="0 0 100 100" width="100%" height="100%">
+          <defs>
+            <linearGradient id="nextMetal" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f7c85c" />
+              <stop offset="50%" stop-color="#d98a2b" />
+              <stop offset="100%" stop-color="#8c4a16" />
+            </linearGradient>
+            <radialGradient id="nextInner" cx="38%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#3c2b54" />
+              <stop offset="100%" stop-color="#1c132b" />
+            </radialGradient>
+          </defs>
+          <circle cx="50" cy="50" r="46" fill="url(#nextMetal)" stroke="#231330" stroke-width="4" />
+          <circle cx="50" cy="50" r="37" fill="url(#nextInner)" stroke="#ffdf8e" stroke-width="2.2" stroke-dasharray="10 6" />
+          <!-- Sleek double chevron arrow -->
+          <path d="M34 34 L52 50 L34 66" fill="none" stroke="#ffd166" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M54 34 L72 50 L54 66" fill="none" stroke="#ff9f1c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <!-- CENTER STAGE: RULE TOTEM + STREET-ART BILLBOARD -->
+      <div id="center-stage">
+        <!-- Rule Switch Totem (Neutral Metallic Gold / Charcoal / Cream) -->
+        <div id="totem-wrap">
+          <svg id="totem-svg" viewBox="0 0 180 118" width="100%" height="100%">
+            <defs>
+              <linearGradient id="totemGold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f6e3b4" />
+                <stop offset="48%" stop-color="#cfa45d" />
+                <stop offset="100%" stop-color="#7a5729" />
+              </linearGradient>
+              <linearGradient id="totemSlate" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#332c3d" />
+                <stop offset="100%" stop-color="#1b1724" />
+              </linearGradient>
+              <linearGradient id="iridescentSpray" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f7efe1" />
+                <stop offset="50%" stop-color="#d6cfc2" />
+                <stop offset="100%" stop-color="#9e9589" />
+              </linearGradient>
+            </defs>
+
+            <!-- Totem mounting bracket -->
+            <rect x="64" y="88" width="52" height="24" rx="6" fill="url(#totemGold)" stroke="#231a29" stroke-width="3.5" />
+            <!-- Main metallic badge frame -->
+            <rect x="18" y="10" width="144" height="86" rx="43" fill="url(#totemGold)" stroke="#231a29" stroke-width="4" />
+            <rect x="26" y="18" width="128" height="70" rx="35" fill="url(#totemSlate)" stroke="#f6e3b4" stroke-width="2" />
+            <!-- Corner rivets -->
+            <circle cx="40" cy="53" r="3.5" fill="#cfa45d" />
+            <circle cx="140" cy="53" r="3.5" fill="#cfa45d" />
+
+            <!-- MODE 1 ICON: PAINT SPRAY CAN / ROLLER (Monochrome/Neutral) -->
+            <g id="totem-mode-paint">
+              <!-- Tilted neutral spray can -->
+              <g transform="translate(72, 56) rotate(-22)">
+                <rect x="-14" y="-14" width="28" height="34" rx="5" fill="#e6dfd3" stroke="#1b1724" stroke-width="2.5" />
+                <path d="M-12 -14 Q0 -25 12 -14 Z" fill="#b5aba0" stroke="#1b1724" stroke-width="2" />
+                <rect x="-5" y="-26" width="10" height="7" rx="2" fill="#f6e3b4" stroke="#1b1724" stroke-width="2" />
+                <rect x="-14" y="-2" width="28" height="10" fill="#8f867c" />
+              </g>
+              <!-- Shimmering spray mist splash -->
+              <g id="totem-spray-mist" fill="url(#iridescentSpray)">
+                <circle cx="96" cy="40" r="4.5" />
+                <circle cx="108" cy="34" r="6" />
+                <circle cx="114" cy="46" r="5" />
+                <circle cx="122" cy="39" r="3.5" />
+                <path d="M84 42 L116 28 L120 52 Z" opacity="0.35" />
+              </g>
+            </g>
+
+            <!-- MODE 2 ICON: THOUGHT BUBBLE + EYE/SPARK (Neutral) -->
+            <g id="totem-mode-real" style="display:none;">
+              <!-- Trailing thought dots -->
+              <circle cx="52" cy="73" r="4.5" fill="#f2eadc" stroke="#1b1724" stroke-width="2" />
+              <circle cx="62" cy="66" r="6.5" fill="#f2eadc" stroke="#1b1724" stroke-width="2" />
+              <!-- Cloud bubble -->
+              <path d="M68 62 Q58 58 60 47 Q61 34 75 35 Q83 24 98 28 Q112 24 119 36 Q131 38 128 51 Q127 63 114 63 Z" fill="#f2eadc" stroke="#1b1724" stroke-width="2.8" stroke-linejoin="round" />
+              <!-- Stylized Eye / Light-Spark inside thought bubble -->
+              <path d="M77 48 Q94 35 111 48 Q94 61 77 48 Z" fill="#332c3d" />
+              <circle cx="94" cy="48" r="6.5" fill="#cfa45d" />
+              <circle cx="94" cy="48" r="3" fill="#1b1724" />
+              <circle cx="96" cy="46" r="1.6" fill="#f6e3b4" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- CORRUGATED METAL & PAINTED WOOD STREET-ART BILLBOARD -->
+        <div id="billboard-wrap">
+          <svg id="billboard-svg" viewBox="0 0 640 424" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <!-- Dark slate textured canvas (NO WHITE!) -->
+              <linearGradient id="boardSlate" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#282338" />
+                <stop offset="50%" stop-color="#1e1a2b" />
+                <stop offset="100%" stop-color="#151221" />
+              </linearGradient>
+              <!-- Corrugated metal subtle vertical texture -->
+              <pattern id="corrugated" width="16" height="424" patternUnits="userSpaceOnUse">
+                <rect width="8" height="424" fill="#ffffff" fill-opacity="0.025" />
+                <rect x="8" width="8" height="424" fill="#000000" fill-opacity="0.06" />
+              </pattern>
+              <!-- Painted wood frame gradient -->
+              <linearGradient id="frameWood" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#5c4033" />
+                <stop offset="50%" stop-color="#3d2b24" />
+                <stop offset="100%" stop-color="#291c18" />
+              </linearGradient>
+            </defs>
+
+            <!-- Mode 2: Pulsing dashed imagination aura around billboard -->
+            <rect id="imagination-aura" x="4" y="4" width="632" height="416" rx="34" fill="none" stroke="#f6e3b4" stroke-width="5" stroke-dasharray="14 10" class="aura-dash" opacity="0" />
+
+            <!-- Outer wooden/metal frame -->
+            <rect x="14" y="14" width="612" height="396" rx="28" fill="url(#frameWood)" stroke="#140d1c" stroke-width="5" />
+            <!-- Inner dark slate corrugated canvas -->
+            <rect x="30" y="30" width="580" height="364" rx="18" fill="url(#boardSlate)" stroke="#4c3e66" stroke-width="3" />
+            <rect x="30" y="30" width="580" height="364" rx="18" fill="url(#corrugated)" />
+
+            <!-- Mode 1: Subtle animated dripping paint accents along top edge -->
+            <g id="paint-drips-accent" opacity="0">
+              <path d="M55 30 L585 30 L585 40 Q560 52 548 39 Q522 65 510 40 Q475 50 455 38 Q420 72 408 40 Q365 48 345 38 Q290 62 276 40 Q230 52 212 39 Q165 74 152 40 Q105 55 88 39 L55 39 Z" fill="#e6dfd3" opacity="0.22" />
+            </g>
+
+            <!-- Dynamic Conflicting Graffiti Splatter behind main object -->
+            <g id="bg-splatter" transform="translate(320, 212)"></g>
+
+            <!-- Main Stroop Object Layer -->
+            <g id="object-stage" transform="translate(320, 212)"></g>
+
+            <!-- Real-World Color Ghost Hint Layer (Mode 2 mistake) -->
+            <g id="hint-ghost-layer" transform="translate(320, 212)"></g>
+
+            <!-- Colorful Graffiti Corner Brackets & Rivets -->
+            <g stroke="#140d1c" stroke-width="3" stroke-linejoin="round">
+              <!-- Top-left -->
+              <path d="M12 68 L12 24 Q12 12 24 12 L72 12 L62 28 L28 28 L28 60 Z" fill="#ffbe0b" />
+              <!-- Top-right -->
+              <path d="M628 68 L628 24 Q628 12 616 12 L568 12 L578 28 L612 28 L612 60 Z" fill="#00bbf9" />
+              <!-- Bottom-left -->
+              <path d="M12 356 L12 400 Q12 412 24 412 L72 412 L62 396 L28 396 L28 364 Z" fill="#ff4da6" />
+              <!-- Bottom-right -->
+              <path d="M628 356 L628 400 Q628 412 616 412 L568 412 L578 396 L612 396 L612 364 Z" fill="#2dc653" />
+            </g>
+            <!-- Metallic rivets -->
+            <g fill="#d9cbb8" stroke="#1c1426" stroke-width="1.5">
+              <circle cx="22" cy="22" r="4" /><circle cx="618" cy="22" r="4" />
+              <circle cx="22" cy="402" r="4" /><circle cx="618" cy="402" r="4" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- BOTTOM CONTROLS: 6 GRAFFITI SPRAY CANS IN A CURVED ARC -->
+      <div id="cans-dock"></div>
+    </div>
+
+    <!-- 4. FOREGROUND CELEBRATION & SPRAY FX CANVAS -->
+    <canvas id="fx-canvas"></canvas>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. COLOR PALETTE & 18 HAND-DRAWN SVG OBJECT DEFINITIONS
+      // =========================================================================
+      const COLORS = [
+        { id: 'red',    hex: '#ef233c', light: '#ff6b7d', dark: '#a31024', pattern: 'stripes' },
+        { id: 'yellow', hex: '#ffd100', light: '#fff078', dark: '#c29800', pattern: 'zigzags' },
+        { id: 'green',  hex: '#2dc653', light: '#6ef28d', dark: '#187a31', pattern: 'dots' },
+        { id: 'blue',   hex: '#0096ff', light: '#66c4ff', dark: '#005ba1', pattern: 'waves' },
+        { id: 'orange', hex: '#ff7b00', light: '#ffb35c', dark: '#b35000', pattern: 'chevrons' },
+        { id: 'pink',   hex: '#ff4da6', light: '#ff96cc', dark: '#b31b68', pattern: 'diamonds' }
+      ];
+
+      const COLOR_MAP = Object.fromEntries(COLORS.map(c => [c.id, c]));
+
+      // Each object function returns crisp SVG markup centered at (0,0) within ~[-110..110]
+      // Uses fill=c.hex, highlight=c.light, shade=c.dark so any object can be painted any color!
+      const OBJECTS = [
+        // --- RED (3) ---
+        {
+          id: 'strawberry', realColor: 'red',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M0 -68 C52 -68 78 -25 56 32 C38 78 14 96 0 98 C-14 96 -38 78 -56 32 C-78 -25 -52 -68 0 -68 Z" fill="${c.hex}" />
+              <path d="M-36 -44 C-48 -14 -40 28 -18 68" fill="none" stroke="${c.light}" stroke-width="7" opacity="0.55" />
+              <!-- Calyx leaves -->
+              <path d="M-46 -62 Q-22 -84 0 -66 Q22 -84 46 -62 Q24 -52 0 -46 Q-24 -52 -46 -62 Z" fill="${c.dark}" />
+              <path d="M0 -66 L0 -92" stroke="${c.dark}" stroke-width="9" />
+              <!-- Seeds -->
+              <g fill="${c.light}" stroke="none">
+                <ellipse cx="-26" cy="-24" rx="4" ry="7" transform="rotate(-15 -26 -24)" />
+                <ellipse cx="0" cy="-28" rx="4" ry="7" />
+                <ellipse cx="26" cy="-24" rx="4" ry="7" transform="rotate(15 26 -24)" />
+                <ellipse cx="-32" cy="8" rx="4" ry="7" transform="rotate(-12 -32 8)" />
+                <ellipse cx="-10" cy="12" rx="4" ry="7" />
+                <ellipse cx="14" cy="12" rx="4" ry="7" />
+                <ellipse cx="32" cy="8" rx="4" ry="7" transform="rotate(12 32 8)" />
+                <ellipse cx="-16" cy="46" rx="4" ry="7" />
+                <ellipse cx="14" cy="46" rx="4" ry="7" />
+                <ellipse cx="0" cy="70" rx="4" ry="6" />
+              </g>
+            </g>`
+        },
+        {
+          id: 'ladybug', realColor: 'red',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Legs & antennae -->
+              <path d="M-56 -24 L-82 -42 M-64 12 L-90 12 M-52 46 L-76 66" stroke="#1a1124" stroke-width="7" />
+              <path d="M56 -24 L82 -42 M64 12 L90 12 M52 46 L76 66" stroke="#1a1124" stroke-width="7" />
+              <path d="M-16 -68 Q-28 -96 -44 -94 M16 -68 Q28 -96 44 -94" fill="none" stroke="#1a1124" stroke-width="6" />
+              <circle cx="-44" cy="-94" r="6" fill="#1a1124" /><circle cx="44" cy="-94" r="6" fill="#1a1124" />
+              <!-- Head -->
+              <path d="M-38 -42 C-38 -80 38 -80 38 -42 Z" fill="#231a2e" />
+              <!-- Shell -->
+              <ellipse cx="0" cy="16" rx="68" ry="76" fill="${c.hex}" />
+              <path d="M-44 -14 Q-52 24 -34 58" fill="none" stroke="${c.light}" stroke-width="8" opacity="0.5" />
+              <!-- Center wing split -->
+              <line x1="0" y1="-58" x2="0" y2="92" stroke="#1a1124" stroke-width="6" />
+              <!-- Spots -->
+              <g fill="#1a1124" stroke="none">
+                <circle cx="-30" cy="-16" r="13" /><circle cx="30" cy="-16" r="13" />
+                <circle cx="-36" cy="26" r="15" /><circle cx="36" cy="26" r="15" />
+                <circle cx="-20" cy="60" r="10" /><circle cx="20" cy="60" r="10" />
+              </g>
+            </g>`
+        },
+        {
+          id: 'cherries', realColor: 'red',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Stems -->
+              <path d="M-42 26 Q-32 -45 6 -86 Q34 -42 46 28" fill="none" stroke="${c.dark}" stroke-width="8" />
+              <!-- Leaf -->
+              <path d="M6 -86 Q56 -96 74 -58 Q36 -48 6 -86 Z" fill="${c.dark}" />
+              <!-- Left Cherry -->
+              <circle cx="-44" cy="44" r="44" fill="${c.hex}" />
+              <path d="M-64 26 Q-62 12 -46 12" fill="none" stroke="${c.light}" stroke-width="8" />
+              <!-- Right Cherry -->
+              <circle cx="44" cy="48" r="44" fill="${c.hex}" />
+              <path d="M24 30 Q26 16 42 16" fill="none" stroke="${c.light}" stroke-width="8" />
+            </g>`
+        },
+
+        // --- YELLOW (3) ---
+        {
+          id: 'banana', realColor: 'yellow',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M-76 48 C-28 96 64 72 86 -36 C90 -56 84 -74 74 -84 L58 -76 C56 -32 22 32 -46 38 C-64 40 -74 36 -76 48 Z" fill="${c.hex}" />
+              <path d="M-44 52 C14 58 58 18 68 -42" fill="none" stroke="${c.light}" stroke-width="8" opacity="0.65" />
+              <path d="M62 -78 L78 -86 L84 -72" fill="${c.dark}" />
+              <circle cx="-74" cy="46" r="7" fill="${c.dark}" />
+            </g>`
+        },
+        {
+          id: 'sun', realColor: 'yellow',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Wavy rays -->
+              <g fill="${c.hex}">
+                <polygon points="0,-104 14,-74 -14,-74" />
+                <polygon points="0,104 14,74 -14,74" />
+                <polygon points="-104,0 -74,14 -74,-14" />
+                <polygon points="104,0 74,14 74,-14" />
+                <polygon points="-74,-74 -44,-60 -60,-44" />
+                <polygon points="74,-74 44,-60 60,-44" />
+                <polygon points="-74,74 -44,60 -60,44" />
+                <polygon points="74,74 44,60 60,44" />
+              </g>
+              <circle cx="0" cy="0" r="58" fill="${c.hex}" />
+              <circle cx="0" cy="0" r="42" fill="${c.light}" stroke="none" opacity="0.45" />
+              <path d="M-24 -26 Q-8 -38 14 -32" fill="none" stroke="#ffffff" stroke-width="6" opacity="0.45" />
+            </g>`
+        },
+        {
+          id: 'duck', realColor: 'yellow',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Body -->
+              <path d="M-76 24 C-78 66 -32 82 22 82 C68 82 88 54 84 18 C80 -6 62 -10 50 -2 C38 6 24 6 16 -6 C24 -22 24 -48 8 -66 C-12 -86 -48 -82 -60 -58 C-68 -42 -62 -20 -46 -10 C-66 -4 -75 8 -76 24 Z" fill="${c.hex}" />
+              <!-- Beak -->
+              <path d="M-58 -42 Q-92 -42 -96 -28 Q-86 -16 -56 -22 Z" fill="${c.dark}" />
+              <!-- Wing -->
+              <path d="M-22 22 Q16 8 48 26 Q34 56 -12 52 Z" fill="${c.light}" />
+              <!-- Eye -->
+              <circle cx="-38" cy="-48" r="7" fill="#1a1124" stroke="none" />
+              <circle cx="-40" cy="-50" r="2.5" fill="#ffffff" stroke="none" />
+            </g>`
+        },
+
+        // --- GREEN (3) ---
+        {
+          id: 'cactus', realColor: 'green',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Left arm -->
+              <path d="M-24 14 L-58 14 C-74 14 -80 2 -80 -14 L-80 -42 C-80 -58 -52 -58 -52 -42 L-52 -12 L-24 -12 Z" fill="${c.hex}" />
+              <!-- Right arm -->
+              <path d="M24 -6 L58 -6 C74 -6 80 -18 80 -34 L80 -58 C80 -74 52 -74 52 -58 L52 -32 L24 -32 Z" fill="${c.hex}" />
+              <!-- Main trunk -->
+              <rect x="-28" y="-92" width="56" height="184" rx="28" fill="${c.hex}" />
+              <!-- Ribs -->
+              <line x1="-10" y1="-76" x2="-10" y2="80" stroke="${c.dark}" stroke-width="4" opacity="0.6" />
+              <line x1="10" y1="-76" x2="10" y2="80" stroke="${c.light}" stroke-width="4" opacity="0.55" />
+              <!-- Spines -->
+              <g stroke="#1a1124" stroke-width="3.5">
+                <line x1="-28" y1="-55" x2="-38" y2="-60" /><line x1="28" y1="-65" x2="38" y2="-70" />
+                <line x1="-28" y1="45" x2="-38" y2="48" /><line x1="28" y1="35" x2="38" y2="38" />
+                <line x1="-80" y1="-28" x2="-90" y2="-32" /><line x1="80" y1="-44" x2="90" y2="-48" />
+              </g>
+            </g>`
+        },
+        {
+          id: 'frog', realColor: 'green',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Back legs -->
+              <path d="M-44 26 C-82 14 -92 58 -56 76 L-28 76" fill="${c.dark}" />
+              <path d="M44 26 C82 14 92 58 56 76 L28 76" fill="${c.dark}" />
+              <!-- Body & head -->
+              <ellipse cx="0" cy="24" rx="58" ry="52" fill="${c.hex}" />
+              <ellipse cx="0" cy="36" rx="34" ry="26" fill="${c.light}" stroke="none" opacity="0.7" />
+              <!-- Big popping eyes -->
+              <circle cx="-30" cy="-32" r="24" fill="${c.hex}" />
+              <circle cx="30" cy="-32" r="24" fill="${c.hex}" />
+              <circle cx="-30" cy="-34" r="13" fill="#f2eadc" stroke-width="3" />
+              <circle cx="30" cy="-34" r="13" fill="#f2eadc" stroke-width="3" />
+              <circle cx="-30" cy="-34" r="6" fill="#1a1124" stroke="none" />
+              <circle cx="30" cy="-34" r="6" fill="#1a1124" stroke="none" />
+              <!-- Wide smile -->
+              <path d="M-32 4 Q0 24 32 4" fill="none" stroke="#1a1124" stroke-width="5" />
+              <!-- Front feet -->
+              <path d="M-24 68 L-34 82 M-24 68 L-24 84 M24 68 L34 82 M24 68 L24 84" stroke="#1a1124" stroke-width="6" />
+            </g>`
+        },
+        {
+          id: 'broccoli', realColor: 'green',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Stalk -->
+              <path d="M-26 12 L-18 86 Q0 94 18 86 L26 12 Z" fill="${c.light}" />
+              <path d="M-12 22 L-38 -10 M12 22 L38 -10" stroke="${c.dark}" stroke-width="8" />
+              <!-- Bushy Florets -->
+              <circle cx="-54" cy="-12" r="34" fill="${c.hex}" />
+              <circle cx="54" cy="-12" r="34" fill="${c.hex}" />
+              <circle cx="-30" cy="-48" r="36" fill="${c.hex}" />
+              <circle cx="30" cy="-48" r="36" fill="${c.hex}" />
+              <circle cx="0" cy="-58" r="38" fill="${c.hex}" />
+              <circle cx="0" cy="-18" r="34" fill="${c.hex}" />
+              <!-- Texture highlights -->
+              <path d="M-16 -68 Q0 -78 16 -68 M-58 -20 Q-48 -32 -36 -22 M36 -22 Q48 -32 58 -20" fill="none" stroke="${c.light}" stroke-width="6" opacity="0.65" />
+            </g>`
+        },
+
+        // --- BLUE (3) ---
+        {
+          id: 'whale', realColor: 'blue',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Water spout -->
+              <path d="M-24 -52 Q-26 -88 -48 -92 M-24 -52 Q-20 -88 2 -92" fill="none" stroke="${c.light}" stroke-width="7" />
+              <!-- Whale body & curved tail -->
+              <path d="M-86 18 C-86 -42 -26 -58 22 -42 C56 -30 62 12 72 28 C82 14 96 -6 102 -12 C104 12 92 34 78 44 C92 52 96 68 92 74 C76 72 62 60 54 48 C24 68 -86 72 -86 18 Z" fill="${c.hex}" />
+              <!-- Belly grooves -->
+              <path d="M-76 34 Q-32 56 18 46" fill="none" stroke="${c.light}" stroke-width="7" />
+              <path d="M-66 48 Q-28 64 10 56" fill="none" stroke="${c.light}" stroke-width="5" />
+              <!-- Eye & fin -->
+              <circle cx="-54" cy="4" r="6.5" fill="#1a1124" stroke="none" />
+              <path d="M-10 26 Q8 54 -14 66 Q-26 50 -24 30 Z" fill="${c.dark}" />
+            </g>`
+        },
+        {
+          id: 'waterdrop', realColor: 'blue',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M0 -94 C24 -44 68 -8 68 32 C68 70 38 94 0 94 C-38 94 -68 70 -68 32 C-68 -8 -24 -44 0 -94 Z" fill="${c.hex}" />
+              <path d="M-36 16 C-38 42 -24 62 -4 68" fill="none" stroke="${c.light}" stroke-width="11" />
+              <circle cx="-26" cy="-12" r="7" fill="${c.light}" stroke="none" />
+            </g>`
+        },
+        {
+          id: 'jeans', realColor: 'blue',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Pants silhouette -->
+              <path d="M-54 -84 L54 -84 L64 88 L18 88 L4 -14 L-4 -14 L-18 88 L-64 88 Z" fill="${c.hex}" />
+              <!-- Waistband & belt loops -->
+              <rect x="-54" y="-84" width="108" height="18" fill="${c.dark}" />
+              <circle cx="0" cy="-75" r="4.5" fill="${c.light}" stroke="none" />
+              <!-- Pockets & stitching -->
+              <path d="M-54 -56 Q-32 -54 -28 -32" fill="none" stroke="${c.light}" stroke-width="4" stroke-dasharray="6 5" />
+              <path d="M54 -56 Q32 -54 28 -32" fill="none" stroke="${c.light}" stroke-width="4" stroke-dasharray="6 5" />
+              <line x1="0" y1="-66" x2="0" y2="-24" stroke="${c.light}" stroke-width="4" />
+            </g>`
+        },
+
+        // --- ORANGE (3) ---
+        {
+          id: 'carrot', realColor: 'orange',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Leafy top -->
+              <path d="M-4 -48 Q-36 -94 -12 -96 Q0 -76 2 -50" fill="${c.dark}" />
+              <path d="M0 -50 Q12 -102 32 -92 Q24 -68 6 -48" fill="${c.dark}" />
+              <path d="M6 -46 Q46 -78 48 -56 Q28 -44 10 -42" fill="${c.dark}" />
+              <!-- Carrot body -->
+              <path d="M-38 -42 C-42 -58 42 -58 38 -42 L8 88 C4 98 -4 98 -8 88 Z" fill="${c.hex}" />
+              <!-- Ridges -->
+              <path d="M-24 -22 L-4 -22 M6 -2 L24 -2 M-18 22 L2 22 M4 44 L16 44" stroke="${c.dark}" stroke-width="5" />
+              <path d="M-22 -38 L-10 56" fill="none" stroke="${c.light}" stroke-width="6" opacity="0.55" />
+            </g>`
+        },
+        {
+          id: 'basketball', realColor: 'orange',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <circle cx="0" cy="0" r="82" fill="${c.hex}" />
+              <path d="M-48 -46 Q-22 -64 12 -62" fill="none" stroke="${c.light}" stroke-width="9" opacity="0.55" />
+              <!-- Classic curved seam lines -->
+              <line x1="-82" y1="0" x2="82" y2="0" stroke="#1a1124" stroke-width="5.5" />
+              <line x1="0" y1="-82" x2="0" y2="82" stroke="#1a1124" stroke-width="5.5" />
+              <path d="M-56 -58 Q-12 0 -56 58" fill="none" stroke="#1a1124" stroke-width="5.5" />
+              <path d="M56 -58 Q12 0 56 58" fill="none" stroke="#1a1124" stroke-width="5.5" />
+            </g>`
+        },
+        {
+          id: 'pumpkin', realColor: 'orange',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Stem & curly vine -->
+              <path d="M-10 -56 Q-6 -88 12 -92 L18 -80 Q6 -72 10 -56 Z" fill="${c.dark}" />
+              <path d="M16 -74 Q42 -84 44 -64 Q46 -48 30 -54" fill="none" stroke="${c.dark}" stroke-width="5" />
+              <!-- Ribbed lobes -->
+              <ellipse cx="-44" cy="14" rx="40" ry="64" fill="${c.dark}" />
+              <ellipse cx="44" cy="14" rx="40" ry="64" fill="${c.dark}" />
+              <ellipse cx="-24" cy="14" rx="38" ry="68" fill="${c.hex}" />
+              <ellipse cx="24" cy="14" rx="38" ry="68" fill="${c.hex}" />
+              <ellipse cx="0" cy="14" rx="30" ry="70" fill="${c.hex}" />
+              <path d="M-12 -36 Q-18 14 -10 56" fill="none" stroke="${c.light}" stroke-width="7" opacity="0.55" />
+            </g>`
+        },
+
+        // --- PINK (3) ---
+        {
+          id: 'flamingo', realColor: 'pink',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Standing leg & bent leg -->
+              <line x1="6" y1="22" x2="6" y2="96" stroke="${c.dark}" stroke-width="7" />
+              <path d="M-6 22 L-26 56 L6 56" fill="none" stroke="${c.dark}" stroke-width="7" />
+              <!-- Body -->
+              <path d="M-38 6 C-38 -24 18 -28 48 -4 C68 12 62 34 32 34 C-10 34 -38 28 -38 6 Z" fill="${c.hex}" />
+              <path d="M-8 0 Q22 -6 44 10 Q24 24 -8 18 Z" fill="${c.light}" />
+              <!-- Graceful S-neck & head -->
+              <path d="M-26 6 C-46 -26 -20 -88 10 -86 C26 -84 28 -68 16 -62" fill="none" stroke="${c.hex}" stroke-width="18" />
+              <path d="M-26 6 C-46 -26 -20 -88 10 -86" fill="none" stroke="#1a1124" stroke-width="4" opacity="0.3" />
+              <circle cx="14" cy="-76" r="16" fill="${c.hex}" />
+              <!-- Curved beak -->
+              <path d="M26 -78 Q46 -76 44 -54 L28 -64 Z" fill="#1a1124" />
+              <circle cx="16" cy="-78" r="3.5" fill="#1a1124" stroke="none" />
+            </g>`
+        },
+        {
+          id: 'piggy', realColor: 'pink',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Ears -->
+              <path d="M-52 -44 L-66 -84 L-22 -64 Z" fill="${c.hex}" />
+              <path d="M52 -44 L66 -84 L22 -64 Z" fill="${c.hex}" />
+              <!-- Round head -->
+              <circle cx="0" cy="4" r="74" fill="${c.hex}" />
+              <!-- Eyes -->
+              <circle cx="-28" cy="-16" r="8" fill="#1a1124" stroke="none" />
+              <circle cx="28" cy="-16" r="8" fill="#1a1124" stroke="none" />
+              <circle cx="-30" cy="-19" r="3" fill="#ffffff" stroke="none" />
+              <circle cx="26" cy="-19" r="3" fill="#ffffff" stroke="none" />
+              <!-- Snout -->
+              <ellipse cx="0" cy="18" rx="34" ry="24" fill="${c.light}" />
+              <ellipse cx="-12" cy="18" rx="6" ry="10" fill="${c.dark}" stroke="none" />
+              <ellipse cx="12" cy="18" rx="6" ry="10" fill="${c.dark}" stroke="none" />
+              <!-- Cute smile -->
+              <path d="M-16 52 Q0 64 16 52" fill="none" stroke="#1a1124" stroke-width="4.5" />
+            </g>`
+        },
+        {
+          id: 'axolotl', realColor: 'pink',
+          draw: (c) => `
+            <g stroke="#1a1124" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Frilly external gills (3 per side) -->
+              <g fill="${c.dark}">
+                <ellipse cx="-74" cy="-34" rx="22" ry="10" transform="rotate(24 -74 -34)" />
+                <ellipse cx="-80" cy="-4" rx="24" ry="10" />
+                <ellipse cx="-72" cy="26" rx="22" ry="10" transform="rotate(-24 -72 26)" />
+                <ellipse cx="74" cy="-34" rx="22" ry="10" transform="rotate(-24 74 -34)" />
+                <ellipse cx="80" cy="-4" rx="24" ry="10" />
+                <ellipse cx="72" cy="26" rx="22" ry="10" transform="rotate(24 72 26)" />
+              </g>
+              <!-- Wide head -->
+              <ellipse cx="0" cy="4" rx="66" ry="56" fill="${c.hex}" />
+              <ellipse cx="0" cy="-16" rx="40" ry="18" fill="${c.light}" stroke="none" opacity="0.45" />
+              <!-- Wide-set cute eyes -->
+              <circle cx="-30" cy="-4" r="8" fill="#1a1124" stroke="none" />
+              <circle cx="30" cy="-4" r="8" fill="#1a1124" stroke="none" />
+              <circle cx="-32" cy="-7" r="3" fill="#ffffff" stroke="none" />
+              <circle cx="28" cy="-7" r="3" fill="#ffffff" stroke="none" />
+              <!-- Axolotl gentle smile -->
+              <path d="M-24 22 Q0 36 24 22" fill="none" stroke="#1a1124" stroke-width="5" />
+            </g>`
+        }
+      ];
+
+      // =========================================================================
+      // 2. WEB AUDIO API SYNTHESIZER (ZERO EXTERNAL AUDIO FILES)
+      // =========================================================================
+      let audioCtx = null;
+
+      function unlockAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      window.addEventListener('pointerdown', unlockAudio, { once: false });
+
+      function createNoiseBuffer(duration = 0.25) {
+        const sr = audioCtx.sampleRate;
+        const buf = audioCtx.createBuffer(1, Math.floor(sr * duration), sr);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        return buf;
+      }
+
+      // Subtle metallic spray-can rattle on hover
+      function playRattle() {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        for (let i = 0; i < 2; i++) {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1600 + i * 380 + Math.random() * 200, now + i * 0.045);
+          gain.gain.setValueAtTime(0.035, now + i * 0.045);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.035);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start(now + i * 0.045);
+          osc.stop(now + i * 0.045 + 0.04);
+        }
+      }
+
+      // Crisp spray-paint hiss / whoosh
+      function playSprayHiss(duration = 0.24, vol = 0.14) {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        const src = audioCtx.createBufferSource();
+        src.buffer = createNoiseBuffer(duration);
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(3400, now);
+        filter.frequency.exponentialRampToValueAtTime(5800, now + duration);
+        filter.Q.value = 1.4;
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        src.connect(filter).connect(gain).connect(audioCtx.destination);
+        src.start(now);
+      }
+
+      // 5+ Diverse Procedural Musical Celebrations
+      function playCorrectSound() {
+        unlockAudio();
+        if (!audioCtx) return;
+        playSprayHiss(0.28, 0.16);
+        const now = audioCtx.currentTime;
+        const style = Math.floor(Math.random() * 5);
+
+        const playNote = (freq, start, dur, type = 'triangle', vol = 0.16) => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, start);
+          g.gain.setValueAtTime(0.001, start);
+          g.gain.linearRampToValueAtTime(vol, start + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+          osc.connect(g).connect(audioCtx.destination);
+          osc.start(start);
+          osc.stop(start + dur + 0.02);
+        };
+
+        if (style === 0) {
+          // Funky synth arpeggio
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+            playNote(f, now + i * 0.065, 0.22, 'sawtooth', 0.09)
+          );
+        } else if (style === 1) {
+          // Marimba chord cascade
+          [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) =>
+            playNote(f, now + i * 0.055, 0.28, 'sine', 0.18)
+          );
+        } else if (style === 2) {
+          // Bright brassy fanfare
+          [[523.25, 0], [659.25, 0.09], [783.99, 0.18], [1046.5, 0.27]].forEach(([f, t]) => {
+            playNote(f, now + t, 0.3, 'triangle', 0.15);
+            playNote(f * 1.5, now + t, 0.26, 'sine', 0.08);
+          });
+        } else if (style === 3) {
+          // Tropical steel-drum riff
+          [587.33, 739.99, 880, 1174.66, 987.77, 1174.66].forEach((f, i) =>
+            playNote(f, now + i * 0.06, 0.24, 'triangle', 0.16)
+          );
+        } else {
+          // Sparkling chime glissando
+          [659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98].forEach((f, i) =>
+            playNote(f, now + i * 0.045, 0.35, 'sine', 0.13)
+          );
+        }
+      }
+
+      // 4+ Diverse Playful Non-Verbal Fail Sounds
+      function playWrongSound() {
+        unlockAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const style = Math.floor(Math.random() * 4);
+
+        if (style === 0) {
+          // Springy boing
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(180, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.09);
+          osc.frequency.exponentialRampToValueAtTime(140, now + 0.24);
+          osc.frequency.exponentialRampToValueAtTime(240, now + 0.34);
+          g.gain.setValueAtTime(0.18, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.connect(g).connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        } else if (style === 1) {
+          // DJ vinyl record scratch
+          const src = audioCtx.createBufferSource();
+          src.buffer = createNoiseBuffer(0.24);
+          const f = audioCtx.createBiquadFilter();
+          f.type = 'bandpass';
+          f.frequency.setValueAtTime(1800, now);
+          f.frequency.exponentialRampToValueAtTime(360, now + 0.11);
+          f.frequency.exponentialRampToValueAtTime(1400, now + 0.22);
+          f.Q.value = 6;
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(0.22, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          src.connect(f).connect(g).connect(audioCtx.destination);
+          src.start(now);
+        } else if (style === 2) {
+          // Comical muted tuba wobble
+          [165, 138].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            const flt = audioCtx.createBiquadFilter();
+            flt.type = 'lowpass';
+            flt.frequency.value = 420;
+            osc.frequency.setValueAtTime(freq, now + i * 0.14);
+            osc.frequency.linearRampToValueAtTime(freq * 0.88, now + i * 0.14 + 0.13);
+            g.gain.setValueAtTime(0.16, now + i * 0.14);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.16);
+            osc.connect(flt).connect(g).connect(audioCtx.destination);
+            osc.start(now + i * 0.14);
+            osc.stop(now + i * 0.14 + 0.18);
+          });
+        } else {
+          // Soft glass clunk
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.exponentialRampToValueAtTime(210, now + 0.16);
+          g.gain.setValueAtTime(0.18, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.connect(g).connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        }
+      }
+
+      // =========================================================================
+      // 3. BUILD 6 CUSTOM GRAFFITI SPRAY CANS
+      // =========================================================================
+      const cansDock = document.getElementById('cans-dock');
+
+      function buildCanPattern(pattern, dark, light) {
+        switch (pattern) {
+          case 'stripes':
+            return `<g stroke="${light}" stroke-width="5" opacity="0.55">
+              <line x1="16" y1="62" x2="84" y2="90" /><line x1="16" y1="86" x2="84" y2="114" /><line x1="16" y1="110" x2="84" y2="138" />
+            </g>`;
+          case 'zigzags':
+            return `<path d="M18 76 L34 62 L50 76 L66 62 L82 76 M18 106 L34 92 L50 106 L66 92 L82 106" fill="none" stroke="${dark}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.6" />`;
+          case 'dots':
+            return `<g fill="${light}" opacity="0.65">
+              <circle cx="32" cy="74" r="6" /><circle cx="64" cy="74" r="6" />
+              <circle cx="48" cy="96" r="7" /><circle cx="32" cy="118" r="6" /><circle cx="64" cy="118" r="6" />
+            </g>`;
+          case 'waves':
+            return `<path d="M16 74 Q33 60 50 74 T84 74 M16 102 Q33 88 50 102 T84 102 M16 130 Q33 116 50 130 T84 130" fill="none" stroke="${light}" stroke-width="5" opacity="0.6" />`;
+          case 'chevrons':
+            return `<path d="M22 82 L50 64 L78 82 M22 108 L50 90 L78 108 M22 134 L50 116 L78 134" fill="none" stroke="${dark}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" />`;
+          case 'diamonds':
+            return `<g fill="${light}" opacity="0.6">
+              <polygon points="50,62 64,78 50,94 36,78" />
+              <polygon points="50,100 64,116 50,132 36,116" />
+            </g>`;
+        }
+        return '';
+      }
+
+      COLORS.forEach((col, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'spray-can-btn';
+        btn.dataset.color = col.id;
+        btn.dataset.arc = String(idx);
+        btn.setAttribute('aria-label', col.id);
+
+        btn.innerHTML = `
+          <svg viewBox="0 0 100 170" width="100%" height="100%">
+            <defs>
+              <linearGradient id="canMetal-${col.id}" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#8c94a8" />
+                <stop offset="35%" stop-color="#e3e8f2" />
+                <stop offset="70%" stop-color="#9ca5b8" />
+                <stop offset="100%" stop-color="#525a6e" />
+              </linearGradient>
+              <linearGradient id="canBody-${col.id}" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="${col.dark}" />
+                <stop offset="28%" stop-color="${col.hex}" />
+                <stop offset="56%" stop-color="${col.light}" />
+                <stop offset="85%" stop-color="${col.hex}" />
+                <stop offset="100%" stop-color="${col.dark}" />
+              </linearGradient>
+              <clipPath id="labelClip-${col.id}">
+                <rect x="16" y="54" width="68" height="94" rx="6" />
+              </clipPath>
+            </defs>
+            <!-- Nozzle -->
+            <rect x="40" y="6" width="20" height="14" rx="4" fill="#e6dfd3" stroke="#181224" stroke-width="3" />
+            <circle cx="50" cy="12" r="3.2" fill="${col.hex}" />
+            <!-- Metallic Dome Shoulder -->
+            <path d="M22 46 Q24 22 50 20 Q76 22 78 46 Z" fill="url(#canMetal-${col.id})" stroke="#181224" stroke-width="3.5" />
+            <!-- Rim -->
+            <rect x="14" y="44" width="72" height="9" rx="4" fill="url(#canMetal-${col.id})" stroke="#181224" stroke-width="3" />
+            <!-- Main Can Body -->
+            <rect x="16" y="52" width="68" height="104" rx="8" fill="url(#canBody-${col.id})" stroke="#181224" stroke-width="3.8" />
+            <!-- Unique Street-Art Geometric Pattern -->
+            <g clip-path="url(#labelClip-${col.id})">
+              ${buildCanPattern(col.pattern, col.dark, col.light)}
+            </g>
+            <!-- Glossy specular highlight -->
+            <rect x="26" y="58" width="10" height="88" rx="5" fill="#ffffff" opacity="0.28" />
+            <!-- Bottom metallic rim -->
+            <rect x="14" y="152" width="72" height="10" rx="5" fill="url(#canMetal-${col.id})" stroke="#181224" stroke-width="3" />
+          </svg>
+        `;
+
+        btn.addEventListener('pointerenter', () => playRattle());
+        btn.addEventListener('click', () => handleAnswer(col.id, btn));
+        cansDock.appendChild(btn);
+      });
+
+      // =========================================================================
+      // 4. GAME STATE & PROCEDURAL STROOP GENERATOR
+      // =========================================================================
+      const state = {
+        currentObj: null,
+        paintColor: null,
+        splatterColor: null,
+        mode: 'paint', // 'paint' | 'real'
+        lastObjId: null,
+        locked: false
+      };
+
+      const billboardWrap = document.getElementById('billboard-wrap');
+      const totemWrap = document.getElementById('totem-wrap');
+      const totemModePaint = document.getElementById('totem-mode-paint');
+      const totemModeReal = document.getElementById('totem-mode-real');
+      const paintDripsAccent = document.getElementById('paint-drips-accent');
+      const imaginationAura = document.getElementById('imagination-aura');
+      const bgSplatter = document.getElementById('bg-splatter');
+      const objectStage = document.getElementById('object-stage');
+      const hintGhostLayer = document.getElementById('hint-ghost-layer');
+
+      function randomItem(arr) {
+        return arr[Math.floor(Math.random() * arr.length)];
+      }
+
+      // Generate organic graffiti paint splatter SVG behind the object
+      function buildSplatterSVG(colorObj) {
+        const rot = Math.floor(Math.random() * 360);
+        return `
+          <g transform="rotate(${rot})" opacity="0.82">
+            <path d="M-95 -45 C-118 -82 -52 -118 -14 -92 C28 -126 98 -102 88 -42 C136 -24 128 52 76 62 C92 112 18 128 -12 88 C-56 122 -118 82 -88 32 C-132 14 -124 -28 -95 -45 Z" fill="${colorObj.hex}" />
+            <circle cx="-132" cy="-58" r="14" fill="${colorObj.hex}" />
+            <circle cx="136" cy="22" r="18" fill="${colorObj.hex}" />
+            <circle cx="96" cy="-98" r="11" fill="${colorObj.light}" />
+            <circle cx="-112" cy="86" r="12" fill="${colorObj.light}" />
+            <circle cx="24" cy="126" r="9" fill="${colorObj.hex}" />
+          </g>
+        `;
+      }
+
+      function nextRound() {
+        state.locked = false;
+
+        // 1. Pick object (never repeat twice in a row)
+        const candidates = OBJECTS.filter(o => o.id !== state.lastObjId);
+        const obj = randomItem(candidates);
+        state.currentObj = obj;
+        state.lastObjId = obj.id;
+
+        // 2. Pick conflicting paint color (never real-world color)
+        const paintCandidates = COLORS.filter(c => c.id !== obj.realColor);
+        const paintCol = randomItem(paintCandidates);
+        state.paintColor = paintCol;
+
+        // 3. Pick third conflicting color for background graffiti splatter
+        const splatCandidates = COLORS.filter(c => c.id !== obj.realColor && c.id !== paintCol.id);
+        const splatCol = randomItem(splatCandidates);
+        state.splatterColor = splatCol;
+
+        // 4. Switch or keep rule mode randomly (50/50)
+        const prevMode = state.mode;
+        state.mode = Math.random() < 0.5 ? 'paint' : 'real';
+
+        // Update Rule Totem visuals
+        if (state.mode === 'paint') {
+          totemModePaint.style.display = 'block';
+          totemModeReal.style.display = 'none';
+          paintDripsAccent.setAttribute('opacity', '1');
+          imaginationAura.setAttribute('opacity', '0');
+        } else {
+          totemModePaint.style.display = 'none';
+          totemModeReal.style.display = 'block';
+          paintDripsAccent.setAttribute('opacity', '0');
+          imaginationAura.setAttribute('opacity', '0.92');
+        }
+
+        if (prevMode !== state.mode) {
+          totemWrap.classList.remove('pop');
+          void totemWrap.offsetWidth;
+          totemWrap.classList.add('pop');
+        }
+
+        // Render splatter & painted object
+        bgSplatter.innerHTML = buildSplatterSVG(splatCol);
+        objectStage.innerHTML = `<g class="object-enter">${obj.draw(paintCol)}</g>`;
+        hintGhostLayer.innerHTML = '';
+        hintGhostLayer.classList.remove('hint-ghost-pulse');
+      }
+
+      // Top-Right "Next" Button: immediately skips at any time
+      document.getElementById('next-btn').addEventListener('click', () => {
+        unlockAudio();
+        playSprayHiss(0.18, 0.14);
+        nextRound();
+      });
+
+      // =========================================================================
+      // 5. ANSWER HANDLING & VISUAL/AUDIO FEEDBACK
+      // =========================================================================
+      function handleAnswer(chosenColorId, btnEl) {
+        if (state.locked) return;
+        unlockAudio();
+
+        const targetColorId = state.mode === 'paint'
+          ? state.paintColor.id
+          : state.currentObj.realColor;
+
+        const btnRect = btnEl.getBoundingClientRect();
+        const boardRect = billboardWrap.getBoundingClientRect();
+        const nozzleX = btnRect.left + btnRect.width * 0.5;
+        const nozzleY = btnRect.top + 12;
+        const targetX = boardRect.left + boardRect.width * 0.5;
+        const targetY = boardRect.top + boardRect.height * 0.5;
+
+        if (chosenColorId === targetColorId) {
+          // CORRECT!
+          state.locked = true;
+          playCorrectSound();
+
+          // Can jump & spray mist stream
+          btnEl.classList.remove('can-jump');
+          void btnEl.offsetWidth;
+          btnEl.classList.add('can-jump');
+
+          billboardWrap.classList.remove('pop-correct');
+          void billboardWrap.offsetWidth;
+          billboardWrap.classList.add('pop-correct');
+
+          spawnSprayStream(nozzleX, nozzleY, targetX, targetY, COLOR_MAP[chosenColorId].hex);
+          spawnCelebrationBurst(targetX, targetY, COLOR_MAP[chosenColorId].hex);
+          triggerCatCelebration();
+          triggerSkateboardCelebration();
+
+          setTimeout(() => {
+            nextRound();
+          }, 920);
+        } else {
+          // WRONG!
+          playWrongSound();
+
+          // Billboard springy shake
+          billboardWrap.classList.remove('shake-wrong');
+          void billboardWrap.offsetWidth;
+          billboardWrap.classList.add('shake-wrong');
+
+          // Can cough & cartoon gray smoke puff
+          btnEl.classList.remove('can-cough');
+          void btnEl.offsetWidth;
+          btnEl.classList.add('can-cough');
+          spawnSmokePuff(nozzleX, nozzleY);
+
+          // Cat curious reaction
+          triggerCatMistake();
+
+          // Visual-only rule hint!
+          if (state.mode === 'paint') {
+            objectStage.classList.remove('hint-paint-shimmer');
+            void objectStage.offsetWidth;
+            objectStage.classList.add('hint-paint-shimmer');
+          } else {
+            const realCol = COLOR_MAP[state.currentObj.realColor];
+            hintGhostLayer.innerHTML = state.currentObj.draw(realCol);
+            hintGhostLayer.classList.remove('hint-ghost-pulse');
+            void hintGhostLayer.offsetWidth;
+            hintGhostLayer.classList.add('hint-ghost-pulse');
+          }
+        }
+      }
+
+      // =========================================================================
+      // 6. HIGH-ENERGY CANVAS PARTICLE CELEBRATIONS & AMBIENT FIREFLIES
+      // =========================================================================
+      const ambientCanvas = document.getElementById('ambient-canvas');
+      const ambCtx = ambientCanvas.getContext('2d');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+
+      function resizeCanvases() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        [ambientCanvas, fxCanvas].forEach(c => {
+          c.width = W * dpr;
+          c.height = H * dpr;
+          c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+        });
+      }
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      // Floating golden dust motes / fireflies
+      const fireflies = Array.from({ length: 38 }, () => ({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1.5 + Math.random() * 2.8,
+        vx: (Math.random() - 0.5) * 0.35,
+        vy: -0.15 - Math.random() * 0.35,
+        phase: Math.random() * Math.PI * 2
+      }));
+
+      // Foreground FX particles
+      const particles = [];
+
+      function spawnSprayStream(x0, y0, x1, y1, hex) {
+        for (let i = 0; i < 42; i++) {
+          const t = i / 42;
+          const vx = (x1 - x0) * 0.045 + (Math.random() - 0.5) * 4;
+          const vy = (y1 - y0) * 0.045 + (Math.random() - 0.5) * 4;
+          particles.push({
+            kind: 'mist',
+            x: x0 + (Math.random() - 0.5) * 14,
+            y: y0 + (Math.random() - 0.5) * 10,
+            vx, vy,
+            r: 5 + Math.random() * 11,
+            color: hex,
+            alpha: 0.85,
+            life: 0,
+            maxLife: 24 + Math.random() * 14,
+            delay: Math.floor(t * 8)
+          });
+        }
+      }
+
+      function spawnSmokePuff(x, y) {
+        for (let i = 0; i < 16; i++) {
+          particles.push({
+            kind: 'smoke',
+            x: x + (Math.random() - 0.5) * 14,
+            y: y,
+            vx: (Math.random() - 0.5) * 3.5,
+            vy: -1.8 - Math.random() * 3.2,
+            r: 10 + Math.random() * 16,
+            color: '#9e97a8',
+            alpha: 0.72,
+            life: 0,
+            maxLife: 28 + Math.random() * 16,
+            delay: 0
+          });
+        }
+      }
+
+      // 5 Randomized High-Energy Celebrations
+      function spawnCelebrationBurst(cx, cy, accentHex) {
+        const mode = Math.floor(Math.random() * 5);
+        const palette = [accentHex, '#ffd100', '#00f5d4', '#ff4da6', '#ff7b00', '#0096ff'];
+
+        if (mode === 0) {
+          // 1. Graffiti paint-splatter burst
+          for (let i = 0; i < 65; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 4 + Math.random() * 13;
+            particles.push({
+              kind: 'splat',
+              x: cx, y: cy,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 2,
+              r: 5 + Math.random() * 12,
+              color: palette[i % palette.length],
+              alpha: 1, life: 0, maxLife: 46 + Math.random() * 20, delay: 0
+            });
+          }
+        } else if (mode === 1) {
+          // 2. Neon geometric confetti ribbons
+          for (let i = 0; i < 75; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 3 + Math.random() * 12;
+            particles.push({
+              kind: 'ribbon',
+              x: cx, y: cy,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 4,
+              w: 8 + Math.random() * 10,
+              h: 4 + Math.random() * 6,
+              rot: Math.random() * Math.PI * 2,
+              vrot: (Math.random() - 0.5) * 0.3,
+              color: palette[i % palette.length],
+              alpha: 1, life: 0, maxLife: 56 + Math.random() * 22, delay: 0
+            });
+          }
+        } else if (mode === 2) {
+          // 3. Glowing bubble fountain
+          for (let i = 0; i < 50; i++) {
+            particles.push({
+              kind: 'bubble',
+              x: cx + (Math.random() - 0.5) * 220,
+              y: cy + 80,
+              vx: (Math.random() - 0.5) * 3.5,
+              vy: -5 - Math.random() * 8,
+              r: 8 + Math.random() * 18,
+              color: palette[i % palette.length],
+              alpha: 0.9, life: 0, maxLife: 52 + Math.random() * 20, delay: Math.floor(Math.random() * 10)
+            });
+          }
+        } else if (mode === 3) {
+          // 4. Electric starburst shockwave
+          particles.push({
+            kind: 'ring', x: cx, y: cy, r: 20, maxR: 260,
+            color: accentHex, alpha: 1, life: 0, maxLife: 28, delay: 0
+          });
+          for (let i = 0; i < 48; i++) {
+            const ang = (i / 48) * Math.PI * 2;
+            const spd = 7 + Math.random() * 9;
+            particles.push({
+              kind: 'star',
+              x: cx, y: cy,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              r: 6 + Math.random() * 8,
+              color: palette[i % palette.length],
+              alpha: 1, life: 0, maxLife: 40 + Math.random() * 15, delay: 0
+            });
+          }
+        } else {
+          // 5. Swirling color spirals
+          for (let i = 0; i < 64; i++) {
+            const ang = (i / 64) * Math.PI * 4;
+            particles.push({
+              kind: 'spiral',
+              cx, cy,
+              ang,
+              dist: 12,
+              vdist: 4.5 + Math.random() * 3.5,
+              vang: 0.14,
+              r: 5 + Math.random() * 7,
+              color: palette[i % palette.length],
+              alpha: 1, life: 0, maxLife: 48, delay: Math.floor(i * 0.2)
+            });
+          }
+        }
+      }
+
+      // =========================================================================
+      // 7. LIVING WORLD & CHARACTER ANIMATIONS (60FPS RAF)
+      // =========================================================================
+      const catBodyGroup = document.getElementById('cat-body-group');
+      const catHeadGroup = document.getElementById('cat-head-group');
+      const catTail = document.getElementById('cat-tail');
+      const catTailStripe = document.getElementById('cat-tail-stripe');
+      const catEarL = document.getElementById('cat-ear-left');
+      const catEarR = document.getElementById('cat-ear-right');
+      const catShades = document.getElementById('cat-shades');
+      const catPawL = document.getElementById('cat-paw-left');
+      const catPawR = document.getElementById('cat-paw-right');
+      const pupilL = document.getElementById('pupil-left');
+      const pupilR = document.getElementById('pupil-right');
+      const lidL = document.getElementById('eyelid-left');
+      const lidR = document.getElementById('eyelid-right');
+
+      const skateboardGroup = document.getElementById('skateboard-group');
+      const wheelTop = document.getElementById('wheel-top');
+      const wheelBottom = document.getElementById('wheel-bottom');
+
+      const cloud1 = document.getElementById('cloud-1');
+      const cloud2 = document.getElementById('cloud-2');
+      const cloud3 = document.getElementById('cloud-3');
+      const bird1 = document.getElementById('bird-1');
+      const bird2 = document.getElementById('bird-2');
+      const bird3 = document.getElementById('bird-3');
+      const vinesLeft = document.getElementById('vines-left');
+      const vinesRight = document.getElementById('vines-right');
+      const stringLights = document.getElementById('string-lights');
+
+      // Pointer tracking for Cat's pupils
+      let pointerX = W * 0.5;
+      let pointerY = H * 0.5;
+      window.addEventListener('pointermove', (e) => {
+        pointerX = e.clientX;
+        pointerY = e.clientY;
+      });
+
+      // Cat animation state
+      const catAnim = {
+        action: 'idle', // 'idle' | 'leap' | 'shades' | 'pawpump' | 'tailwhirl' | 'mistake'
+        timer: 0,
+        nextBlink: 2.5,
+        blinkTimer: 0,
+        earTwitch: 0
+      };
+
+      function triggerCatCelebration() {
+        const actions = ['leap', 'shades', 'pawpump', 'tailwhirl'];
+        catAnim.action = randomItem(actions);
+        catAnim.timer = 1.05;
+      }
+
+      function triggerCatMistake() {
+        catAnim.action = 'mistake';
+        catAnim.timer = 0.72;
+      }
+
+      // Skateboard animation state
+      const skateAnim = {
+        timer: 0,
+        wheelAngle: 0
+      };
+
+      function triggerSkateboardCelebration() {
+        skateAnim.timer = 0.95;
+      }
+
+      let lastTime = performance.now();
+
+      function animate(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const t = now * 0.001;
+
+        // 1. Clouds & Birds
+        cloud1.setAttribute('transform', `translate(${((t * 9) % 1900) - 350}, 0)`);
+        cloud2.setAttribute('transform', `translate(${((t * 6 + 600) % 1950) - 950}, 0)`);
+        cloud3.setAttribute('transform', `translate(${((t * 11 + 1100) % 2000) - 1400}, 0)`);
+
+        const bx1 = ((t * 36) % 1800) - 100;
+        const bx2 = ((t * 36 - 48 + 1800) % 1800) - 100;
+        const bx3 = ((t * 36 - 92 + 1800) % 1800) - 100;
+        bird1.setAttribute('transform', `translate(${bx1}, ${190 + Math.sin(t * 2.2) * 14})`);
+        bird2.setAttribute('transform', `translate(${bx2}, ${212 + Math.sin(t * 2.2 + 0.8) * 12})`);
+        bird3.setAttribute('transform', `translate(${bx3}, ${178 + Math.sin(t * 2.2 + 1.5) * 10})`);
+
+        // 2. Swaying Vines & Edison String Lights
+        vinesLeft.setAttribute('transform', `rotate(${Math.sin(t * 1.1) * 2.2})`);
+        vinesRight.setAttribute('transform', `rotate(${Math.sin(t * 1.1 + 1.4) * 2.2})`);
+        stringLights.setAttribute('transform', `rotate(${Math.sin(t * 0.85) * 0.65})`);
+
+        // 3. Street Cat Animations
+        if (catAnim.timer > 0) {
+          catAnim.timer = Math.max(0, catAnim.timer - dt);
+          if (catAnim.timer === 0) catAnim.action = 'idle';
+        }
+
+        // Smooth breathing
+        const breathe = Math.sin(t * 2.4) * 2.2;
+        let bodyY = 0;
+        let bodyRot = 0;
+        let headRot = 0;
+        let earRotL = 0;
+        let earRotR = 0;
+        let shadesY = -65;
+        let shadesOp = 0;
+        let pawLY = 0;
+        let pawRY = 0;
+        let tailSpeed = 2.6;
+        let tailAmp = 18;
+
+        if (catAnim.action === 'leap') {
+          const p = 1 - catAnim.timer / 1.05;
+          bodyY = -Math.sin(p * Math.PI) * 85;
+          bodyRot = Math.sin(p * Math.PI * 2) * 14;
+        } else if (catAnim.action === 'shades') {
+          const p = 1 - catAnim.timer / 1.05;
+          const slide = p < 0.25 ? p / 0.25 : p > 0.8 ? (1 - p) / 0.2 : 1;
+          shadesY = -65 + slide * 65;
+          shadesOp = slide;
+          headRot = Math.sin(p * Math.PI * 2) * 6;
+        } else if (catAnim.action === 'pawpump') {
+          const p = 1 - catAnim.timer / 1.05;
+          pawLY = -Math.abs(Math.sin(p * Math.PI * 4)) * 28;
+          pawRY = -Math.abs(Math.cos(p * Math.PI * 4)) * 28;
+          bodyY = -Math.abs(Math.sin(p * Math.PI * 4)) * 10;
+        } else if (catAnim.action === 'tailwhirl') {
+          tailSpeed = 14;
+          tailAmp = 34;
+          bodyY = -Math.abs(Math.sin(t * 10)) * 12;
+        } else if (catAnim.action === 'mistake') {
+          const p = 1 - catAnim.timer / 0.72;
+          const env = Math.sin(p * Math.PI);
+          headRot = 14 * env;
+          earRotL = -26 * env;
+          earRotR = 26 * env;
+        } else {
+          // Occasional subtle ear twitch
+          if (Math.sin(t * 1.7) > 0.985) earRotL = -10;
+        }
+
+        catBodyGroup.setAttribute('transform', `translate(0, ${bodyY + breathe * 0.4}) rotate(${bodyRot})`);
+        catHeadGroup.setAttribute('transform', `translate(0, ${-148 + breathe}) rotate(${headRot})`);
+        catEarL.setAttribute('transform', `rotate(${earRotL})`);
+        catEarR.setAttribute('transform', `rotate(${earRotR})`);
+        catShades.setAttribute('transform', `translate(0, ${shadesY})`);
+        catShades.setAttribute('opacity', shadesOp.toFixed(2));
+        catPawL.setAttribute('transform', `translate(0, ${pawLY})`);
+        catPawR.setAttribute('transform', `translate(0, ${pawRY})`);
+
+        // Multi-segment sin-wave tail
+        const tw1 = Math.sin(t * tailSpeed) * tailAmp;
+        const tw2 = Math.sin(t * tailSpeed - 1.1) * (tailAmp * 1.25);
+        const tailD = `M-42 -22 Q${-92 + tw1 * 0.4} ${-48 + tw1 * 0.3} ${-104 + tw1} -106 Q${-112 + tw2} -146 ${-84 + tw2} -158`;
+        catTail.setAttribute('d', tailD);
+        catTailStripe.setAttribute('d', tailD);
+
+        // Eye blink
+        catAnim.nextBlink -= dt;
+        if (catAnim.nextBlink <= 0) {
+          catAnim.blinkTimer = 0.14;
+          catAnim.nextBlink = 2.6 + Math.random() * 3.4;
+        }
+        if (catAnim.blinkTimer > 0) {
+          catAnim.blinkTimer -= dt;
+          lidL.setAttribute('opacity', '1');
+          lidR.setAttribute('opacity', '1');
+        } else {
+          lidL.setAttribute('opacity', '0');
+          lidR.setAttribute('opacity', '0');
+        }
+
+        // Subtle pupil cursor tracking
+        const dx = (pointerX / W - 0.15) * 6;
+        const dy = (pointerY / H - 0.55) * 5;
+        const px = Math.max(-4.5, Math.min(4.5, dx));
+        const py = Math.max(-4, Math.min(4, dy));
+        pupilL.setAttribute('transform', `translate(${px}, ${py})`);
+        pupilR.setAttribute('transform', `translate(${px}, ${py})`);
+
+        // 4. Skateboard bounce & wheel spin
+        if (skateAnim.timer > 0) {
+          skateAnim.timer = Math.max(0, skateAnim.timer - dt);
+          const p = 1 - skateAnim.timer / 0.95;
+          const bounce = -Math.abs(Math.sin(p * Math.PI * 2)) * 28;
+          const tilt = -18 + Math.sin(p * Math.PI * 2) * 10;
+          skateAnim.wheelAngle += dt * 780;
+          skateboardGroup.setAttribute('transform', `translate(18, ${128 + bounce}) rotate(${tilt})`);
+          wheelTop.setAttribute('transform', `translate(-32, -61) rotate(${skateAnim.wheelAngle})`);
+          wheelBottom.setAttribute('transform', `translate(-32, 47) rotate(${skateAnim.wheelAngle})`);
+        } else {
+          skateboardGroup.setAttribute('transform', `translate(18, 128) rotate(-18)`);
+        }
+
+        // 5. Render Ambient Fireflies
+        ambCtx.clearRect(0, 0, W, H);
+        for (const f of fireflies) {
+          f.x += f.vx + Math.sin(t + f.phase) * 0.25;
+          f.y += f.vy;
+          if (f.y < -10) { f.y = H + 10; f.x = Math.random() * W; }
+          if (f.x < -10) f.x = W + 10;
+          if (f.x > W + 10) f.x = -10;
+          const glow = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + f.phase));
+          ambCtx.beginPath();
+          ambCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ambCtx.fillStyle = `rgba(255, 224, 130, ${glow})`;
+          ambCtx.fill();
+        }
+
+        // 6. Render Foreground FX Particles
+        fxCtx.clearRect(0, 0, W, H);
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          if (p.delay > 0) { p.delay--; continue; }
+          p.life++;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          const prog = p.life / p.maxLife;
+          const alpha = p.alpha * (1 - prog);
+
+          fxCtx.save();
+          fxCtx.globalAlpha = Math.max(0, alpha);
+
+          if (p.kind === 'mist' || p.kind === 'splat') {
+            p.x += p.vx;
+            p.y += p.vy;
+            if (p.kind === 'splat') p.vy += 0.22;
+            fxCtx.fillStyle = p.color;
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, p.r * (1 - prog * 0.4), 0, Math.PI * 2);
+            fxCtx.fill();
+          } else if (p.kind === 'smoke') {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.r += 0.55;
+            fxCtx.fillStyle = p.color;
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            fxCtx.fill();
+          } else if (p.kind === 'ribbon') {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.18;
+            p.rot += p.vrot;
+            fxCtx.translate(p.x, p.y);
+            fxCtx.rotate(p.rot);
+            fxCtx.fillStyle = p.color;
+            fxCtx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+          } else if (p.kind === 'bubble') {
+            p.x += p.vx + Math.sin(p.life * 0.2) * 0.8;
+            p.y += p.vy;
+            fxCtx.strokeStyle = p.color;
+            fxCtx.lineWidth = 3;
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            fxCtx.stroke();
+            fxCtx.fillStyle = 'rgba(255,255,255,0.35)';
+            fxCtx.beginPath();
+            fxCtx.arc(p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.25, 0, Math.PI * 2);
+            fxCtx.fill();
+          } else if (p.kind === 'ring') {
+            const rad = p.r + (p.maxR - p.r) * prog;
+            fxCtx.strokeStyle = p.color;
+            fxCtx.lineWidth = 10 * (1 - prog);
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+            fxCtx.stroke();
+          } else if (p.kind === 'star') {
+            p.x += p.vx;
+            p.y += p.vy;
+            fxCtx.fillStyle = p.color;
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, p.r * (1 - prog * 0.5), 0, Math.PI * 2);
+            fxCtx.fill();
+          } else if (p.kind === 'spiral') {
+            p.ang += p.vang;
+            p.dist += p.vdist;
+            const sx = p.cx + Math.cos(p.ang) * p.dist;
+            const sy = p.cy + Math.sin(p.ang) * p.dist;
+            fxCtx.fillStyle = p.color;
+            fxCtx.beginPath();
+            fxCtx.arc(sx, sy, p.r * (1 - prog * 0.4), 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+          fxCtx.restore();
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      // Start infinite game
+      window.onload = () => {
+        nextRound();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
