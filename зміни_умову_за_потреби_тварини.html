@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Кумедні Герої на Сцені</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #1a0912;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+
+  /* Мінімалістична панель керування в стилі театральної латуні та бордового оксамиту */
+  .controls-dock {
+    position: fixed;
+    right: 20px;
+    bottom: 18px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .stage-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(242, 198, 109, 0.62);
+    background: linear-gradient(155deg, rgba(64, 18, 36, 0.9), rgba(28, 8, 18, 0.95));
+    box-shadow:
+      0 6px 20px rgba(0, 0, 0, 0.62),
+      inset 0 1px 1px rgba(255, 236, 182, 0.28),
+      inset 0 -2px 6px rgba(0, 0, 0, 0.72);
+    color: rgba(255, 234, 186, 0.96);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: lowercase;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+  }
+
+  .stage-btn:hover {
+    border-color: rgba(255, 218, 130, 0.95);
+    color: #fff9e8;
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.72),
+      0 0 18px rgba(245, 194, 88, 0.32),
+      inset 0 1px 2px rgba(255, 244, 205, 0.4);
+    transform: translateY(-1px);
+  }
+
+  .stage-btn:active {
+    transform: translateY(1px) scale(0.96);
+  }
+
+  .stage-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    stroke-width: 2.1;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  @media (max-width: 640px) {
+    .controls-dock {
+      right: 12px;
+      bottom: 12px;
+      gap: 7px;
+    }
+    .stage-btn {
+      height: 36px;
+      padding: 0 13px;
+      font-size: 12px;
+    }
+  }
+</style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Мінімалістичні кнопки: перемикач мови (укр/рус) та кнопка "далі" -->
+  <div class="controls-dock">
+    <button id="langBtn" class="stage-btn" type="button" aria-label="мова">укр</button>
+
+    <button id="nextBtn" class="stage-btn" type="button" aria-label="далі">
+      <span id="nextLabel">далі</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <polyline points="6 3 11 8 6 13"></polyline>
+      </svg>
+    </button>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ============================================================================
+  // 1. ІНІЦІАЛІЗАЦІЯ CANVAS ТА БАЗОВІ УТИЛІТИ
+  // ============================================================================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const nextBtn = document.getElementById('nextBtn');
+  const langBtn = document.getElementById('langBtn');
+  const nextLabel = document.getElementById('nextLabel');
+
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(W * DPR));
+    canvas.height = Math.max(1, Math.floor(H * DPR));
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // ============================================================================
+  // 2. МОВА КНОПОК ТА СОКОВИТІ КОЛЬОРОВІ ПАЛІТРИ ПЕРСОНАЖІВ
+  // ============================================================================
+  let lang = 'uk';
+  const I18N = {
+    uk: { btnLang: 'укр', btnNext: 'далі' },
+    ru: { btnLang: 'рус', btnNext: 'далее' }
+  };
+  const t = key => I18N[lang][key];
+
+  const COLORS = {
+    red: {
+      bright: '#ff9eb0',
+      main: '#f23d5c',
+      mid: '#bd1e3c',
+      deep: '#630c1e',
+      belly: '#ffd4dc',
+      innerEar: '#ff7092',
+      glow: 'rgba(248, 66, 98, 0.36)'
+    },
+    blue: {
+      bright: '#94e8ff',
+      main: '#1fa2f5',
+      mid: '#1265b5',
+      deep: '#0a2e5c',
+      belly: '#d6f5ff',
+      innerEar: '#70d2ff',
+      glow: 'rgba(42, 168, 255, 0.36)'
+    },
+    green: {
+      bright: '#a6ffbe',
+      main: '#27c96c',
+      mid: '#158a48',
+      deep: '#0a4021',
+      belly: '#dcffe6',
+      innerEar: '#6df09e',
+      glow: 'rgba(44, 218, 118, 0.34)'
+    },
+    yellow: {
+      bright: '#fff7ad',
+      main: '#f7c116',
+      mid: '#c78808',
+      deep: '#613d03',
+      belly: '#fffbe0',
+      innerEar: '#ffdb5c',
+      glow: 'rgba(255, 204, 48, 0.38)'
+    }
+  };
+
+  const COLOR_KEYS = ['red', 'blue', 'green', 'yellow'];
+  const CHARACTERS = ['cat', 'frog', 'pig', 'bunny'];
+
+  // ============================================================================
+  // 3. ЖАРТІВЛИВИЙ ПРОЦЕДУРНИЙ ЗВУКОВИЙ РУШІЙ (БЕЗ ШУМУ, ТІЛЬКИ ВЕСЕЛІ НОТИ)
+  // ============================================================================
+  class ComedySoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+    }
+
+    init() {
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+          this.master = this.ctx.createGain();
+          this.master.gain.value = 0.52;
+          this.master.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    // Кумедний пружинний "боінг-поп" при вистрибуванні нового героя
+    playBoing(charType, step) {
+      if (!this.ctx || !this.master) return;
+      const now = this.ctx.currentTime;
+      const baseMap = { cat: 392.0, frog: 246.94, pig: 293.66, bunny: 493.88 };
+      const base = (baseMap[charType] || 349.23) * (1 + (step % 3) * 0.06);
+
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = charType === 'frog' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(base * 0.65, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.28, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(base, now + 0.22);
+
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.36);
+
+      // Легкий дзвінкий обертон ксилофона
+      const osc2 = this.ctx.createOscillator();
+      const g2 = this.ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(base * 2, now + 0.04);
+      g2.gain.setValueAtTime(0.0001, now + 0.04);
+      g2.gain.linearRampToValueAtTime(0.11, now + 0.055);
+      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      osc2.connect(g2);
+      g2.connect(this.master);
+      osc2.start(now + 0.04);
+      osc2.stop(now + 0.3);
+    }
+
+    // Весела театральна фанфара при зміні світла на сцені
+    playStageShift() {
+      if (!this.ctx || !this.master) return;
+      const now = this.ctx.currentTime;
+      const notes = [392.0, 523.25, 659.25, 783.99];
+      notes.forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + i * 0.06);
+        g.gain.setValueAtTime(0.0001, now + i * 0.06);
+        g.gain.linearRampToValueAtTime(0.13, now + i * 0.06 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.06 + 0.55);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now + i * 0.06);
+        osc.stop(now + i * 0.06 + 0.58);
+      });
+    }
+  }
+
+  const sound = new ComedySoundEngine();
+
+  // ============================================================================
+  // 4. СТАН ГРИ ТА ЗБАЛАНСОВАНИЙ РАНДОМНИЙ ГЕНЕРАТОР ЗАМІНИ КОЛЬОРУ Й ГЕРОЯ
+  // ============================================================================
+  const STAGE_MOODS = ['spotlights', 'bubbles', 'confetti', 'disco'];
+
+  const game = {
+    hero: null,
+    prevHero: null,
+    rule: null,
+    mood: 'spotlights',
+    taskCount: 0,
+    plaquePulse: 0,
+    particles: []
+  };
+
+  function createComedyHero(type, colorKey) {
+    // Випадкова кумедна деталь міміки для кожного виходу
+    const expressions = ['grin', 'tongue', 'surprised', 'smirk'];
+    return {
+      type,
+      colorKey,
+      palette: COLORS[colorKey],
+      expression: pick(expressions),
+      enterT: 0,
+      exitT: 0,
+      exitDir: Math.random() < 0.5 ? -1 : 1,
+      phase: rand(0, Math.PI * 2),
+      blinkTimer: rand(1.4, 3.4),
+      blinkAmount: 0,
+      wanderTimer: rand(0.7, 2.0),
+      targetLookX: rand(-0.45, 0.45),
+      targetLookY: rand(-0.18, 0.18),
+      curLookX: 0,
+      curLookY: 0,
+      earTwitch: 0,
+      twitchTimer: rand(1.2, 3.0)
+    };
+  }
+
+  function spawnConfettiBurst(cx, cy, accentHex) {
+    const burstColors = [accentHex, '#ffe47a', '#ff7eb6', '#74e8ff', '#9dffb0'];
+    for (let i = 0; i < 24; i++) {
+      const a = rand(0, Math.PI * 2);
+      const sp = rand(70, 230);
+      game.particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 95,
+        w: rand(5, 11),
+        h: rand(3, 6),
+        rot: rand(0, Math.PI * 2),
+        vrot: rand(-9, 9),
+        color: pick(burstColors),
+        life: 1,
+        decay: rand(0.95, 1.55)
+      });
+    }
+  }
+
+  function shiftStageMood() {
+    const others = STAGE_MOODS.filter(m => m !== game.mood);
+    game.mood = pick(others);
+    sound.playStageShift();
+  }
+
+  // Збалансований рандом: 30% змінити обидва, 25% лише колір, 25% лише персонажа, 20% нічого не змінювати
+  function spawnNextTask(withSound = true) {
+    if (game.hero) {
+      game.prevHero = game.hero;
+      game.prevHero.exitT = 0;
+    }
+
+    const type = pick(CHARACTERS);
+    const colorKey = pick(COLOR_KEYS);
+
+    const roll = Math.random();
+    const matchColor = roll < 0.55;
+    const matchChar = roll < 0.30 || (roll >= 0.55 && roll < 0.80);
+
+    const colorFrom = matchColor ? colorKey : pick(COLOR_KEYS.filter(c => c !== colorKey));
+    const colorTo = pick(COLOR_KEYS.filter(c => c !== colorFrom));
+
+    const charFrom = matchChar ? type : pick(CHARACTERS.filter(ch => ch !== type));
+    const charTo = pick(CHARACTERS.filter(ch => ch !== charFrom));
+
+    game.rule = { colorFrom, colorTo, charFrom, charTo };
+    game.hero = createComedyHero(type, colorKey);
+    game.plaquePulse = 1.0;
+    game.taskCount++;
+
+    if (game.taskCount > 1 && (game.taskCount - 1) % 6 === 0) {
+      shiftStageMood();
+    } else if (withSound) {
+      sound.playBoing(type, game.taskCount);
+    }
+
+    if (withSound) {
+      spawnConfettiBurst(W * 0.5, H * 0.58, COLORS[colorKey].bright);
+    }
+  }
+
+  function advanceTask() {
+    sound.init();
+    spawnNextTask(true);
+  }
+
+  // ============================================================================
+  // 5. ЖИВА ТЕАТРАЛЬНА СЦЕНА (ОКСАМИТОВІ ЛАШТУНКИ, ПРОЖЕКТОРИ, БУЛЬБАШКИ, КОНФЕТІ)
+  // ============================================================================
+  const stageBubbles = Array.from({ length: 28 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: rand(7, 20),
+    speedY: rand(28, 62),
+    phase: rand(0, Math.PI * 2)
+  }));
+
+  const stageConfetti = Array.from({ length: 42 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    w: rand(6, 12),
+    h: rand(3.5, 6.5),
+    speedY: rand(38, 82),
+    phase: rand(0, Math.PI * 2),
+    color: pick(['#ff6b8b', '#ffd954', '#5ee2ff', '#78f59d', '#e59eff'])
+  }));
+
+  const dustMotes = Array.from({ length: 36 }, () => ({
+    x: Math.random(),
+    y: rand(0.12, 0.82),
+    r: rand(1.4, 3.2),
+    phase: rand(0, Math.PI * 2)
+  }));
+
+  function drawStageBackground(time, dt) {
+    // 1. Глибокий бордово-фіолетовий задник сцени
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.48, 40, W * 0.5, H * 0.52, Math.max(W, H) * 0.78);
+    if (game.mood === 'disco') {
+      bg.addColorStop(0, '#36164a');
+      bg.addColorStop(0.55, '#1d0b2b');
+      bg.addColorStop(1, '#0d0414');
+    } else if (game.mood === 'bubbles') {
+      bg.addColorStop(0, '#18374a');
+      bg.addColorStop(0.55, '#121d33');
+      bg.addColorStop(1, '#090d1a');
+    } else {
+      bg.addColorStop(0, '#4a1428');
+      bg.addColorStop(0.55, '#290a18');
+      bg.addColorStop(1, '#12040b');
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Вертикальні м'які складки задньої оксамитової завіси
+    const foldCount = 14;
+    const foldW = W / foldCount;
+    for (let i = 0; i < foldCount; i++) {
+      const fx = i * foldW;
+      const fg = ctx.createLinearGradient(fx, 0, fx + foldW, 0);
+      fg.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
+      fg.addColorStop(0.5, 'rgba(255, 180, 200, 0.04)');
+      fg.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(fx, 0, foldW, H * 0.78);
+    }
+
+    // 3. Об'ємні промені прожекторів зверху
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const isDisco = game.mood === 'disco';
+    const beamColors = isDisco
+      ? ['rgba(255, 110, 180, 0.16)', 'rgba(90, 225, 255, 0.16)', 'rgba(255, 225, 95, 0.16)']
+      : ['rgba(255, 232, 168, 0.13)', 'rgba(255, 240, 195, 0.17)', 'rgba(255, 220, 150, 0.13)'];
+
+    for (let i = 0; i < 3; i++) {
+      const originX = W * (0.2 + i * 0.3);
+      const sway = Math.sin(time * (isDisco ? 1.5 : 0.65) + i * 2.1) * W * (isDisco ? 0.18 : 0.08);
+      const targetX = W * 0.5 + sway;
+      const rayGrad = ctx.createLinearGradient(originX, 0, targetX, H * 0.85);
+      rayGrad.addColorStop(0, beamColors[i]);
+      rayGrad.addColorStop(0.7, 'rgba(255, 220, 160, 0.04)');
+      rayGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(originX - 28, 0);
+      ctx.lineTo(originX + 28, 0);
+      ctx.lineTo(targetX + W * 0.16, H * 0.88);
+      ctx.lineTo(targetX - W * 0.16, H * 0.88);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Дерев'яна полірована підлога сцени з рефлексом прожектора
+    const floorY = H * 0.76;
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, H);
+    floorGrad.addColorStop(0, '#5c2d1b');
+    floorGrad.addColorStop(0.35, '#3b1b10');
+    floorGrad.addColorStop(1, '#1c0b06');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, floorY, W, H - floorY);
+
+    // Лінії дощок сцени в перспективі
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let i = -6; i <= 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 + i * (W * 0.09), floorY);
+      ctx.lineTo(W * 0.5 + i * (W * 0.19), H);
+      ctx.stroke();
+    }
+    // Золотистий бордюр сцени
+    const trimGrad = ctx.createLinearGradient(0, floorY - 3, 0, floorY + 5);
+    trimGrad.addColorStop(0, '#f5d27a');
+    trimGrad.addColorStop(0.5, '#a67428');
+    trimGrad.addColorStop(1, '#4a2e0e');
+    ctx.fillStyle = trimGrad;
+    ctx.fillRect(0, floorY - 2, W, 6);
+
+    // Світлова пляма прожектора під героєм
+    const spotX = W * 0.5;
+    const spotY = H * 0.81;
+    const spotW = clamp(W * 0.34, 190, 390);
+    const spotH = clamp(H * 0.085, 42, 76);
+    const spotGrad = ctx.createRadialGradient(spotX, spotY, spotW * 0.06, spotX, spotY, spotW * 0.65);
+    spotGrad.addColorStop(0, 'rgba(255, 240, 185, 0.34)');
+    spotGrad.addColorStop(0.6, 'rgba(255, 200, 110, 0.12)');
+    spotGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = spotGrad;
+    ctx.beginPath();
+    ctx.ellipse(spotX, spotY, spotW * 0.65, spotH * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 5. Бокові важкі оксамитові лаштунки з золотими підхватами
+    drawSideCurtain(-1, time);
+    drawSideCurtain(1, time);
+
+    // 6. Атмосферні ефекти сцени
+    if (game.mood === 'bubbles') {
+      ctx.save();
+      for (const b of stageBubbles) {
+        b.y -= (b.speedY * dt) / H;
+        b.x += (Math.sin(time * 1.4 + b.phase) * 18 * dt) / W;
+        if (b.y < -0.06) { b.y = 1.06; b.x = Math.random(); }
+        const bx = b.x * W;
+        const by = b.y * H;
+        const bgGrad = ctx.createRadialGradient(bx - b.r * 0.3, by - b.r * 0.3, b.r * 0.1, bx, by, b.r);
+        bgGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+        bgGrad.addColorStop(0.65, 'rgba(130, 220, 255, 0.12)');
+        bgGrad.addColorStop(1, 'rgba(255, 145, 225, 0.38)');
+        ctx.fillStyle = bgGrad;
+        ctx.beginPath();
+        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (game.mood === 'confetti') {
+      ctx.save();
+      for (const c of stageConfetti) {
+        c.y += (c.speedY * dt) / H;
+        c.x += (Math.sin(time * 2 + c.phase) * 24 * dt) / W;
+        if (c.y > 1.05) { c.y = -0.05; c.x = Math.random(); }
+        ctx.save();
+        ctx.translate(c.x * W, c.y * H);
+        ctx.rotate(time * 2.4 + c.phase);
+        ctx.fillStyle = c.color;
+        ctx.globalAlpha = 0.78;
+        ctx.fillRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h);
+        ctx.restore();
+      }
+      ctx.restore();
+    } else {
+      // Золоті іскринки пилу в променях прожектора
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of dustMotes) {
+        const glow = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.2 + m.phase));
+        ctx.globalAlpha = glow * 0.65;
+        ctx.fillStyle = '#ffe9a8';
+        ctx.beginPath();
+        ctx.arc(m.x * W + Math.sin(time * 0.5 + m.phase) * 14, m.y * H + Math.cos(time * 0.4 + m.phase) * 10, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSideCurtain(side, time) {
+    const cw = clamp(W * 0.12, 46, 150);
+    const sway = Math.sin(time * 1.1 + side) * 6;
+    ctx.save();
+    const x0 = side === -1 ? 0 : W;
+    const xIn = side === -1 ? cw : W - cw;
+    const xPinch = side === -1 ? cw * 0.58 + sway : W - cw * 0.58 + sway;
+
+    const grad = ctx.createLinearGradient(x0, 0, xIn, 0);
+    grad.addColorStop(0, '#3d0816');
+    grad.addColorStop(0.55, '#7a122e');
+    grad.addColorStop(1, '#4a0a1c');
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(xIn, 0);
+    ctx.quadraticCurveTo(xIn - side * 12, H * 0.36, xPinch, H * 0.58);
+    ctx.quadraticCurveTo(xIn + side * 18, H * 0.78, xIn * 0.96 + (side === 1 ? W * 0.04 : 0), H);
+    ctx.lineTo(x0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Золота кайма вздовж краю завіси
+    ctx.strokeStyle = 'rgba(245, 206, 118, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(xIn, 0);
+    ctx.quadraticCurveTo(xIn - side * 12, H * 0.36, xPinch, H * 0.58);
+    ctx.quadraticCurveTo(xIn + side * 18, H * 0.78, xIn * 0.96 + (side === 1 ? W * 0.04 : 0), H);
+    ctx.stroke();
+
+    // Золотий шнур-підхват
+    ctx.strokeStyle = '#f5cb6e';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, H * 0.56);
+    ctx.quadraticCurveTo((x0 + xPinch) * 0.5, H * 0.61, xPinch, H * 0.58);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 6. ВЕРХНЯ ВІНТАЖНА ТЕАТРАЛЬНА ТАБЛИЧКА УМОВИ (БЕЗ СЛІВ: ЗЛІВА КОЛІР, СПРАВА ГЕРОЙ)
+  // ============================================================================
+  function drawRulePlaque(time, dt) {
+    if (!game.rule) return;
+    if (game.plaquePulse > 0) {
+      game.plaquePulse = Math.max(0, game.plaquePulse - dt * 1.9);
+    }
+
+    const pw = clamp(W * 0.54, 290, 520);
+    const ph = clamp(H * 0.135, 74, 96);
+    const px = (W - pw) * 0.5;
+    const py = clamp(H * 0.026, 12, 26);
+    const scalePop = 1 + Math.sin(game.plaquePulse * Math.PI) * 0.055;
+
+    ctx.save();
+    ctx.translate(W * 0.5, py + ph * 0.5);
+    ctx.scale(scalePop, scalePop);
+    ctx.translate(-W * 0.5, -(py + ph * 0.5));
+
+    // Сяйво при появі нового завдання
+    ctx.shadowColor = game.plaquePulse > 0.05 ? 'rgba(255, 214, 110, 0.58)' : 'rgba(0, 0, 0, 0.68)';
+    ctx.shadowBlur = game.plaquePulse > 0.05 ? 28 : 20;
+    ctx.shadowOffsetY = 6;
+
+    // Бордово-шоколадна лакована табличка
+    const plateGrad = ctx.createLinearGradient(px, py, px, py + ph);
+    plateGrad.addColorStop(0, 'rgba(66, 18, 36, 0.96)');
+    plateGrad.addColorStop(0.5, 'rgba(38, 10, 22, 0.97)');
+    plateGrad.addColorStop(1, 'rgba(22, 6, 14, 0.98)');
+    ctx.fillStyle = plateGrad;
+    roundRectPath(ctx, px, py, pw, ph, 24);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    // Позолочена рамка
+    const borderGrad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+    borderGrad.addColorStop(0, '#ffe091');
+    borderGrad.addColorStop(0.5, '#b37e2e');
+    borderGrad.addColorStop(1, '#ffe091');
+    ctx.strokeStyle = borderGrad;
+    ctx.lineWidth = 2.5;
+    roundRectPath(ctx, px, py, pw, ph, 24);
+    ctx.stroke();
+
+    // Театральні лампочки по кутах таблички
+    const bulbPositions = [
+      [px + 12, py + 12], [px + pw - 12, py + 12],
+      [px + 12, py + ph - 12], [px + pw - 12, py + ph - 12]
+    ];
+    bulbPositions.forEach(([bx, by], idx) => {
+      const flicker = 0.78 + 0.22 * Math.sin(time * 4 + idx * 1.5);
+      ctx.fillStyle = `rgba(255, 232, 150, ${flicker})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Центральний розділювач
+    const midX = px + pw * 0.5;
+    ctx.strokeStyle = 'rgba(245, 204, 118, 0.32)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(midX, py + 14);
+    ctx.lineTo(midX, py + ph - 14);
+    ctx.stroke();
+
+    const leftBox = { x: px, w: pw * 0.5, cy: py + ph * 0.5 };
+    const rightBox = { x: midX, w: pw * 0.5, cy: py + ph * 0.5 };
+    const r = game.rule;
+    const iconR = clamp(ph * 0.24, 15, 21);
+
+    // ЗЛІВА: заміна КОЛЬОРУ (яскраві об'ємні краплі)
+    drawIconReplacement(
+      ctx,
+      leftBox,
+      (ix, iy) => drawColorOrb(ctx, ix, iy, iconR, COLORS[r.colorFrom]),
+      (ix, iy) => drawColorOrb(ctx, ix, iy, iconR, COLORS[r.colorTo])
+    );
+
+    // СПРАВА: заміна ПЕРСОНАЖА (нейтральні сріблясто-перлинні міні-портрети, щоб не плутати з кольором)
+    drawIconReplacement(
+      ctx,
+      rightBox,
+      (ix, iy) => drawMiniCharacterIcon(ctx, ix, iy, iconR * 1.08, r.charFrom, '#d6dce3'),
+      (ix, iy) => drawMiniCharacterIcon(ctx, ix, iy, iconR * 1.08, r.charTo, '#f7fbff')
+    );
+
+    ctx.restore();
+  }
+
+  function drawIconReplacement(ctx, box, drawFromFn, drawToFn) {
+    const cx = box.x + box.w * 0.5;
+    const cy = box.cy;
+    const gap = clamp(box.w * 0.27, 42, 66);
+
+    drawFromFn(cx - gap, cy);
+    drawArrow(ctx, cx, cy, 'rgba(255, 228, 162, 0.94)');
+    drawToFn(cx + gap, cy);
+  }
+
+  function drawArrow(ctx, x, y, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - 11, y);
+    ctx.lineTo(x + 11, y);
+    ctx.moveTo(x + 4.5, y - 6.5);
+    ctx.lineTo(x + 11, y);
+    ctx.lineTo(x + 4.5, y + 6.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawColorOrb(ctx, x, y, r, pal) {
+    ctx.save();
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 2, x, y, r);
+    g.addColorStop(0, pal.bright);
+    g.addColorStop(0.58, pal.main);
+    g.addColorStop(1, pal.deep);
+    ctx.fillStyle = g;
+    ctx.shadowColor = pal.glow;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Чіткі нейтральні міні-іконки 4 персонажів для верхньої таблички
+  function drawMiniCharacterIcon(ctx, x, y, r, type, fillColor) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = fillColor;
+    ctx.strokeStyle = '#261420';
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (type === 'cat') {
+      // Вушка кота
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.72, -r * 0.25);
+      ctx.lineTo(-r * 0.85, -r * 0.98);
+      ctx.lineTo(-r * 0.18, -r * 0.68);
+      ctx.moveTo(r * 0.72, -r * 0.25);
+      ctx.lineTo(r * 0.85, -r * 0.98);
+      ctx.lineTo(r * 0.18, -r * 0.68);
+      ctx.fill();
+      ctx.stroke();
+      // Голова
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.08, r * 0.84, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Вуса (головна впізнавана ознака)
+      ctx.strokeStyle = fillColor;
+      ctx.lineWidth = 1.5;
+      [-1, 1].forEach(s => {
+        ctx.beginPath();
+        ctx.moveTo(s * r * 0.55, r * 0.08);
+        ctx.lineTo(s * r * 1.18, -r * 0.04);
+        ctx.moveTo(s * r * 0.55, r * 0.22);
+        ctx.lineTo(s * r * 1.18, r * 0.28);
+        ctx.stroke();
+      });
+      // Очі та носик
+      ctx.fillStyle = '#261420';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.04, r * 0.12, 0, Math.PI * 2);
+      ctx.arc(r * 0.3, -r * 0.04, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.12, r * 0.16);
+      ctx.lineTo(r * 0.12, r * 0.16);
+      ctx.lineTo(0, r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+    } else if (type === 'frog') {
+      // Голова жаби
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.24, r * 0.92, r * 0.66, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Два великі випуклі ока зверху
+      [-1, 1].forEach(s => {
+        ctx.fillStyle = fillColor;
+        ctx.beginPath();
+        ctx.arc(s * r * 0.48, -r * 0.45, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#261420';
+        ctx.beginPath();
+        ctx.arc(s * r * 0.48, -r * 0.45, r * 0.17, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Широка посмішка
+      ctx.strokeStyle = '#261420';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.14, r * 0.56, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    } else if (type === 'pig') {
+      // Вушка свинки
+      [-1, 1].forEach(s => {
+        ctx.beginPath();
+        ctx.ellipse(s * r * 0.76, -r * 0.45, r * 0.32, r * 0.24, s * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      // Кругла голова
+      ctx.beginPath();
+      ctx.arc(0, r * 0.08, r * 0.82, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Великий впізнаваний п'ятачок
+      ctx.fillStyle = '#b9c4cf';
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.22, r * 0.46, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#261420';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.16, r * 0.22, r * 0.08, r * 0.12, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.16, r * 0.22, r * 0.08, r * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Очки
+      ctx.beginPath();
+      ctx.arc(-r * 0.34, -r * 0.22, r * 0.1, 0, Math.PI * 2);
+      ctx.arc(r * 0.34, -r * 0.22, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'bunny') {
+      // Довгі високі вуха зайця
+      [-1, 1].forEach(s => {
+        ctx.beginPath();
+        ctx.ellipse(s * r * 0.36, -r * 0.62, r * 0.24, r * 0.64, s * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      // Голова
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.26, r * 0.72, r * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Очки та зубки
+      ctx.fillStyle = '#261420';
+      ctx.beginPath();
+      ctx.arc(-r * 0.28, r * 0.14, r * 0.11, 0, Math.PI * 2);
+      ctx.arc(r * 0.28, r * 0.14, r * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      // Два смішних зубчика
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-r * 0.16, r * 0.44, r * 0.14, r * 0.22);
+      ctx.fillRect(r * 0.02, r * 0.44, r * 0.14, r * 0.22);
+    }
+
+    ctx.restore();
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  // ============================================================================
+  // 7. ОБ'ЄМНІ ЖАРТІВЛИВІ ПЕРСОНАЖІ НА СЦЕНІ (КІТ, ЖАБА, СВИНКА, ЗАЄЦЬ)
+  // ============================================================================
+  function updateHero(h, dt) {
+    if (!h) return;
+    h.enterT = Math.min(1, h.enterT + dt * 2.9);
+
+    // Природне кліпання
+    h.blinkTimer -= dt;
+    if (h.blinkTimer <= 0) {
+      h.blinkAmount = 1;
+      h.blinkTimer = rand(1.9, 4.2);
+    }
+    if (h.blinkAmount > 0) {
+      h.blinkAmount = Math.max(0, h.blinkAmount - dt * 8.5);
+    }
+
+    // Кумедне посмикування вушками
+    h.twitchTimer -= dt;
+    if (h.twitchTimer <= 0) {
+      h.earTwitch = 1;
+      h.twitchTimer = rand(1.8, 4.0);
+    }
+    if (h.earTwitch > 0) {
+      h.earTwitch = Math.max(0, h.earTwitch - dt * 4.5);
+    }
+
+    // Жвавий погляд по сторонах
+    h.wanderTimer -= dt;
+    if (h.wanderTimer <= 0) {
+      h.targetLookX = rand(-0.55, 0.55);
+      h.targetLookY = rand(-0.22, 0.22);
+      h.wanderTimer = rand(0.9, 2.3);
+    }
+    h.curLookX = lerp(h.curLookX, h.targetLookX, dt * 6.5);
+    h.curLookY = lerp(h.curLookY, h.targetLookY, dt * 6.5);
+  }
+
+  function drawComedyHero(h, time, isExiting = false) {
+    if (!h) return;
+
+    const cx = W * 0.5;
+    const baseR = clamp(Math.min(W, H) * 0.19, 78, 152);
+    const stageY = H * 0.81;
+
+    // Пружинний комічний вихід / стрибок на сцену (squash & stretch)
+    let scaleX = 1;
+    let scaleY = 1;
+    let alpha = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let tilt = Math.sin(time * 2.2 + h.phase) * 0.035;
+
+    if (isExiting) {
+      const et = clamp(h.exitT, 0, 1);
+      offsetX = h.exitDir * et * W * 0.22;
+      offsetY = -Math.sin(et * Math.PI) * 90;
+      tilt = h.exitDir * et * 0.45;
+      scaleX = 1 - et * 0.3;
+      scaleY = 1 - et * 0.3;
+      alpha = 1 - et;
+    } else {
+      const et = h.enterT;
+      const bounce = et >= 1 ? 0 : Math.sin(et * Math.PI * 2.2) * 0.18 * (1 - et);
+      const pop = lerp(0.2, 1, Math.min(1, et * 1.6));
+      scaleX = pop * (1 + bounce);
+      scaleY = pop * (1 - bounce * 0.85);
+      offsetY = (1 - Math.min(1, et * 1.45)) * -120;
+      alpha = clamp(et * 2.8, 0, 1);
+    }
+
+    // Жваве ритмічне дихання
+    const breath = Math.sin(time * 2.8 + h.phase);
+    scaleX *= (1 + breath * 0.028);
+    scaleY *= (1 - breath * 0.028);
+
+    const cy = stageY - baseR * 0.96 + offsetY;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Контактна тінь на дерев'яній сцені
+    const shGrad = ctx.createRadialGradient(cx + offsetX, stageY, baseR * 0.1, cx + offsetX, stageY, baseR * 1.1);
+    shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx + offsetX, stageY, baseR * 0.92 * scaleX, baseR * 0.2 * scaleX, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Кольорове сяйво героя
+    const aura = ctx.createRadialGradient(cx + offsetX, cy, baseR * 0.2, cx + offsetX, cy, baseR * 1.7);
+    aura.addColorStop(0, h.palette.glow);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx + offsetX, cy, baseR * 1.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(cx + offsetX, cy);
+    ctx.rotate(tilt);
+    ctx.scale(scaleX, scaleY);
+
+    if (h.type === 'cat') drawFunnyCat(ctx, baseR, h, time);
+    else if (h.type === 'frog') drawFunnyFrog(ctx, baseR, h, time);
+    else if (h.type === 'pig') drawFunnyPig(ctx, baseR, h, time);
+    else drawFunnyBunny(ctx, baseR, h, time);
+
+    ctx.restore();
+  }
+
+  // Допоміжний об'ємний градієнт тіла
+  function makeBodyGrad(ctx, r, pal) {
+    const g = ctx.createRadialGradient(-r * 0.32, -r * 0.38, r * 0.08, 0, 0, r * 1.3);
+    g.addColorStop(0, pal.bright);
+    g.addColorStop(0.45, pal.main);
+    g.addColorStop(0.84, pal.mid);
+    g.addColorStop(1, pal.deep);
+    return g;
+  }
+
+  // --- 1. КУМЕДНИЙ КІТ ---
+  function drawFunnyCat(ctx, r, h, time) {
+    const pal = h.palette;
+    const wag = Math.sin(time * 3.8 + h.phase) * 0.22;
+    const twitch = Math.sin(h.earTwitch * Math.PI * 2) * 0.16;
+
+    // Хвіст, що грайливо виляє збоку
+    ctx.save();
+    ctx.strokeStyle = pal.mid;
+    ctx.lineWidth = r * 0.18;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.65, r * 0.62);
+    ctx.quadraticCurveTo(r * 1.25, r * 0.55 + wag * r, r * 1.15, -r * 0.05 + wag * r);
+    ctx.stroke();
+    ctx.restore();
+
+    // Пухкі лапки знизу
+    ctx.fillStyle = pal.deep;
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.42, r * 0.88, r * 0.22, r * 0.13, s * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Гострі котячі вушка
+    [-1, 1].forEach(s => {
+      ctx.save();
+      ctx.translate(s * r * 0.56, -r * 0.65);
+      ctx.rotate(s * (0.28 + (s === 1 ? twitch : 0)));
+      ctx.fillStyle = makeBodyGrad(ctx, r * 0.55, pal);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.28, r * 0.26);
+      ctx.quadraticCurveTo(0, -r * 0.58, r * 0.28, r * 0.26);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = pal.innerEar;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.14, r * 0.16);
+      ctx.quadraticCurveTo(0, -r * 0.34, r * 0.14, r * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Кругленьке пухнасте тіло-голова
+    ctx.fillStyle = makeBodyGrad(ctx, r, pal);
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.02, r * 0.96, r * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Світле пузико-грудка
+    ctx.fillStyle = pal.belly;
+    ctx.globalAlpha = 0.48;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.48, r * 0.52, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Тигрові смужки на лобі
+    ctx.strokeStyle = pal.deep;
+    ctx.globalAlpha = 0.38;
+    ctx.lineWidth = r * 0.065;
+    ctx.lineCap = 'round';
+    [-1, 0, 1].forEach(i => {
+      ctx.beginPath();
+      ctx.moveTo(i * r * 0.16, -r * 0.78);
+      ctx.lineTo(i * r * 0.12, -r * 0.54);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    // Виразні очі
+    [-1, 1].forEach(s => drawExpressiveEye(ctx, s * r * 0.34, -r * 0.12, r * 0.22, h));
+
+    // Щічки, вуса та носик
+    [-1, 1].forEach(s => {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = Math.max(2, r * 0.026);
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(s * r * 0.45, r * 0.14 + i * r * 0.08);
+        ctx.lineTo(s * r * 1.08, r * 0.08 + i * r * 0.15 + Math.sin(time * 4 + i) * 3);
+        ctx.stroke();
+      }
+    });
+
+    // Рожевий трикутний носик
+    ctx.fillStyle = '#ff7da6';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.12, r * 0.08);
+    ctx.lineTo(r * 0.12, r * 0.08);
+    ctx.lineTo(0, r * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Кумедна котяча посмішка + язичок
+    drawComedyMouth(ctx, 0, r * 0.25, r * 0.22, h.expression);
+  }
+
+  // --- 2. КУМЕДНА ЖАБА ---
+  function drawFunnyFrog(ctx, r, h, time) {
+    const pal = h.palette;
+
+    // Лапки з перетинками
+    ctx.fillStyle = pal.deep;
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.62, r * 0.84, r * 0.28, r * 0.14, s * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Пухке широке тіло жаби
+    ctx.fillStyle = makeBodyGrad(ctx, r, pal);
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.16, r * 1.04, r * 0.76, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Світлий животик
+    ctx.fillStyle = pal.belly;
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.46, r * 0.66, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Два величезних випуклих очних куполи зверху
+    [-1, 1].forEach(s => {
+      ctx.fillStyle = makeBodyGrad(ctx, r * 0.55, pal);
+      ctx.beginPath();
+      ctx.arc(s * r * 0.48, -r * 0.54, r * 0.39, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawExpressiveEye(ctx, s * r * 0.48, -r * 0.54, r * 0.27, h);
+    });
+
+    // Рум'яні щічки, що надуваються
+    const puff = 1 + Math.sin(time * 3 + h.phase) * 0.1;
+    ctx.fillStyle = 'rgba(255, 130, 170, 0.38)';
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.62, r * 0.12, r * 0.18 * puff, r * 0.12 * puff, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Дві крихітні ніздрі
+    ctx.fillStyle = pal.deep;
+    ctx.beginPath();
+    ctx.arc(-r * 0.1, -r * 0.1, r * 0.04, 0, Math.PI * 2);
+    ctx.arc(r * 0.1, -r * 0.1, r * 0.04, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Величезна кумедна жаб'яча посмішка
+    ctx.strokeStyle = 'rgba(28, 12, 18, 0.78)';
+    ctx.lineWidth = Math.max(3, r * 0.038);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.02, r * 0.52, Math.PI * 0.16, Math.PI * 0.84);
+    ctx.stroke();
+
+    if (h.expression === 'tongue' || h.expression === 'grin') {
+      ctx.fillStyle = '#ff5e8a';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.18, r * 0.48, r * 0.14, r * 0.17, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // --- 3. КУМЕДНА СВИНКА ---
+  function drawFunnyPig(ctx, r, h, time) {
+    const pal = h.palette;
+    const twitch = Math.sin(h.earTwitch * Math.PI * 2) * 0.2;
+
+    // Закручений хвостик-спіралька збоку
+    ctx.save();
+    ctx.strokeStyle = pal.mid;
+    ctx.lineWidth = r * 0.09;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.82, r * 0.35);
+    ctx.bezierCurveTo(r * 1.25, r * 0.25, r * 1.15, -r * 0.05, r * 0.98, r * 0.15);
+    ctx.stroke();
+    ctx.restore();
+
+    // Копитця внизу
+    ctx.fillStyle = pal.deep;
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.4, r * 0.88, r * 0.19, r * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Смішні вушка-лопушки
+    [-1, 1].forEach(s => {
+      ctx.save();
+      ctx.translate(s * r * 0.68, -r * 0.58);
+      ctx.rotate(s * (0.55 + (s === -1 ? twitch : 0)));
+      ctx.fillStyle = makeBodyGrad(ctx, r * 0.45, pal);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.34, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = pal.innerEar;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.2, r * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Кругленьке тіло свинки
+    ctx.fillStyle = makeBodyGrad(ctx, r, pal);
+    ctx.beginPath();
+    ctx.arc(0, r * 0.04, r * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Виразні веселі очі
+    [-1, 1].forEach(s => drawExpressiveEye(ctx, s * r * 0.35, -r * 0.24, r * 0.2, h));
+
+    // Великий виразний об'ємний п'ятачок у центрі
+    const snoutWiggle = Math.sin(time * 5 + h.phase) * 2.5;
+    ctx.save();
+    ctx.translate(0, r * 0.14 + snoutWiggle * 0.4);
+    const sg = ctx.createRadialGradient(-r * 0.12, -r * 0.1, r * 0.05, 0, 0, r * 0.46);
+    sg.addColorStop(0, pal.belly);
+    sg.addColorStop(0.65, pal.bright);
+    sg.addColorStop(1, pal.mid);
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.44, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.deep;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Дві ніздрі
+    ctx.fillStyle = pal.deep;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.15, 0, r * 0.075, r * 0.12, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.15, 0, r * 0.075, r * 0.12, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Задоволена посмішка під п'ятачком
+    drawComedyMouth(ctx, 0, r * 0.48, r * 0.2, h.expression);
+  }
+
+  // --- 4. КУМЕДНИЙ ЗАЄЦЬ ---
+  function drawFunnyBunny(ctx, r, h, time) {
+    const pal = h.palette;
+    const earSway = Math.sin(time * 2.6 + h.phase) * 0.08;
+    const twitch = Math.sin(h.earTwitch * Math.PI * 2) * 0.22;
+
+    // Великі лапки зайця
+    ctx.fillStyle = pal.deep;
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.44, r * 0.88, r * 0.26, r * 0.14, s * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Довгі кумедні вуха (одне може грайливо схилятися)
+    [-1, 1].forEach(s => {
+      ctx.save();
+      ctx.translate(s * r * 0.34, -r * 0.62);
+      ctx.rotate(s * (0.16 + earSway) + (s === 1 ? twitch : 0));
+      ctx.fillStyle = makeBodyGrad(ctx, r * 0.65, pal);
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.48, r * 0.24, r * 0.64, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = pal.innerEar;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.46, r * 0.13, r * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Пухке тіло-голова зайця
+    ctx.fillStyle = makeBodyGrad(ctx, r, pal);
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.1, r * 0.86, r * 0.82, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Пухкі світлі щічки
+    ctx.fillStyle = pal.belly;
+    ctx.globalAlpha = 0.62;
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * r * 0.26, r * 0.3, r * 0.26, r * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Великі очі
+    [-1, 1].forEach(s => drawExpressiveEye(ctx, s * r * 0.3, -r * 0.1, r * 0.22, h));
+
+    // Рожевий носик-кнопка
+    ctx.fillStyle = '#ff7da6';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.16, r * 0.12, r * 0.085, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Два знаменитих смішних зубчика зайця!
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(30, 15, 22, 0.55)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, -r * 0.14, r * 0.32, r * 0.13, r * 0.22, 4);
+    ctx.fill();
+    ctx.stroke();
+    roundRectPath(ctx, r * 0.01, r * 0.32, r * 0.13, r * 0.22, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Лінія ротика над зубками
+    ctx.strokeStyle = 'rgba(30, 15, 22, 0.72)';
+    ctx.lineWidth = Math.max(2.4, r * 0.032);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-r * 0.14, r * 0.28, r * 0.14, 0, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r * 0.14, r * 0.28, r * 0.14, Math.PI * 0.15, Math.PI);
+    ctx.stroke();
+  }
+
+  function drawExpressiveEye(ctx, x, y, r, h) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (h.blinkAmount > 0.45) {
+      ctx.strokeStyle = 'rgba(22, 10, 16, 0.82)';
+      ctx.lineWidth = Math.max(2.6, r * 0.16);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.75, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Об'ємний білок ока
+    const sc = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+    sc.addColorStop(0, '#ffffff');
+    sc.addColorStop(0.8, '#eef4f7');
+    sc.addColorStop(1, '#bcc9d1');
+    ctx.fillStyle = sc;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Зіниця
+    const px = h.curLookX * r * 0.42;
+    const py = h.curLookY * r * 0.28;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.fillStyle = '#182430';
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.52, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#05070a';
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Подвійний живий блік
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px - r * 0.18, py - r * 0.2, r * 0.17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px + r * 0.16, py + r * 0.16, r * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawComedyMouth(ctx, x, y, r, expr) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = 'rgba(28, 12, 18, 0.78)';
+    ctx.lineWidth = Math.max(2.5, r * 0.15);
+    ctx.lineCap = 'round';
+
+    if (expr === 'surprised') {
+      ctx.fillStyle = '#4a1224';
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.35, r * 0.42, r * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (expr === 'tongue') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.82, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+      ctx.fillStyle = '#ff5e8e';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.24, r * 0.82, r * 0.36, r * 0.42, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (expr === 'smirk') {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.65, r * 0.35);
+      ctx.quadraticCurveTo(r * 0.15, r * 0.65, r * 0.78, -r * 0.05);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.82, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function updateAndDrawParticles(dt) {
+    ctx.save();
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const p = game.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 220 * dt;
+      p.rot += p.vrot * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) {
+        game.particles.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = p.life;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 8. ОБРОБНИКИ ПОДІЙ (СПОКІЙНИЙ ТЕМП: КЛІК, ПРОБІЛ, КНОПКИ "ДАЛІ" ТА МОВИ)
+  // ============================================================================
+  canvas.addEventListener('pointerdown', () => {
+    advanceTask();
+  });
+
+  nextBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    advanceTask();
+  });
+
+  langBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    sound.init();
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = t('btnLang');
+    nextLabel.textContent = t('btnNext');
+    game.plaquePulse = 0.65;
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight') {
+      e.preventDefault();
+      advanceTask();
+    }
+  });
+
+  // ============================================================================
+  // 9. ГОЛОВНИЙ ЦИКЛ 60 FPS
+  // ============================================================================
+  spawnNextTask(false);
+
+  let lastTime = performance.now();
+
+  function loop(now) {
+    if (window.innerWidth !== W || window.innerHeight !== H) {
+      resize();
+    }
+    if (W <= 0 || H <= 0) {
+      lastTime = now;
+      requestAnimationFrame(loop);
+      return;
+    }
+
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    const time = now / 1000;
+
+    updateHero(game.hero, dt);
+    if (game.prevHero) {
+      game.prevHero.exitT += dt * 4.0;
+      if (game.prevHero.exitT >= 1) {
+        game.prevHero = null;
+      }
+    }
+
+    drawStageBackground(time, dt);
+    if (game.prevHero) {
+      drawComedyHero(game.prevHero, time, true);
+    }
+    drawComedyHero(game.hero, time, false);
+    updateAndDrawParticles(dt);
+    drawRulePlaque(time, dt);
+
+    requestAnimationFrame(loop);
+  }
+
+  window.onload = function () {
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>
