@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phoenix Beacon</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #090616;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  #ui-layer {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .grade-bar {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+    background: rgba(24, 15, 48, 0.72);
+    padding: 6px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 196, 86, 0.35);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .grade-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffd79a;
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .grade-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+    background: rgba(255, 178, 64, 0.25);
+  }
+  .grade-btn.active {
+    background: linear-gradient(135deg, #ff9d2e, #ff4b2b);
+    color: #fff;
+    border-color: #ffe89e;
+    box-shadow: 0 0 18px rgba(255, 115, 43, 0.75);
+    transform: scale(1.08);
+  }
+  .controls-right {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  .ctrl-btn {
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 196, 86, 0.4);
+    background: rgba(24, 15, 48, 0.75);
+    color: #ffe6b3;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ctrl-btn:hover {
+    transform: translateY(-2px) scale(1.04);
+    background: rgba(255, 162, 54, 0.28);
+    border-color: #ffd166;
+  }
+  .ctrl-btn:active {
+    transform: scale(0.96);
+  }
+  .ctrl-btn svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+  #replay-btn {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  #replay-btn.ready {
+    opacity: 1;
+    pointer-events: auto;
+  }
+</style>
+</head>
+<body>
+
+<div id="ui-layer">
+  <div class="grade-bar" id="grade-bar">
+    <button class="grade-btn active" data-grade="1">1</button>
+    <button class="grade-btn" data-grade="2">2</button>
+    <button class="grade-btn" data-grade="3">3</button>
+    <button class="grade-btn" data-grade="4">4</button>
+  </div>
+
+  <div class="controls-right">
+    <button class="ctrl-btn" id="replay-btn" aria-label="Replay">
+      <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+    </button>
+    <button class="ctrl-btn" id="next-btn">
+      <span id="next-label">далі</span>
+      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+  </div>
+</div>
+
+<canvas id="scene"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  const gradeBtns = document.querySelectorAll('.grade-btn');
+  const replayBtn = document.getElementById('replay-btn');
+  const nextBtn = document.getElementById('next-btn');
+
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    layoutScene();
+  }
+  window.addEventListener('resize', resize);
+
+  // --- Web Audio Procedural Sound Engine ---
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  const PENTATONIC = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99];
+
+  function playLanternTone(idx, isDistractor = false) {
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    if (isDistractor) {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.35);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+      return;
+    }
+
+    const baseFreq = PENTATONIC[idx % PENTATONIC.length];
+    osc.type = 'sine';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc2.frequency.setValueAtTime(baseFreq * 2, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+    osc.connect(gain);
+    osc2.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.68);
+    osc2.stop(now + 0.68);
+  }
+
+  function playGentleHintSound() {
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    [330, 277.18].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.16);
+      gain.gain.setValueAtTime(0.001, now + i * 0.16);
+      gain.gain.linearRampToValueAtTime(0.12, now + i * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.35);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + i * 0.16);
+      osc.stop(now + i * 0.16 + 0.38);
+    });
+  }
+
+  function playBeaconTriumph() {
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const notes = [392.00, 493.88, 587.33, 783.99, 987.77];
+    notes.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      const t = now + i * 0.09;
+      osc.frequency.setValueAtTime(freq, t);
+      osc2.frequency.setValueAtTime(freq * 1.5, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.15, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      osc.connect(gain);
+      osc2.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc2.start(t);
+      osc.stop(t + 0.95);
+      osc2.stop(t + 0.95);
+    });
+  }
+
+  // --- Lantern Visual Themes (Color + Shape Symbol) ---
+  const LANTERN_STYLES = [
+    { core: '#ff5e3a', glow: '#ff9500', rim: '#ffd166', symbol: 'sun' },
+    { core: '#ffbe0b', glow: '#fb5607', rim: '#fff3b0', symbol: 'diamond' },
+    { core: '#00f5d4', glow: '#00bbf9', rim: '#caf0f8', symbol: 'wave' },
+    { core: '#ff4d8d', glow: '#c9184a', rim: '#ffccd5', symbol: 'petal' },
+    { core: '#9b5de5', glow: '#6a4c93', rim: '#e0aaff', symbol: 'crescent' },
+    { core: '#38b000', glow: '#70e000', rim: '#ccff33', symbol: 'leaf' },
+    { core: '#ff7b00', glow: '#ffaa00', rim: '#ffe5ec', symbol: 'star' },
+    { core: '#3a86ff', glow: '#4cc9f0', rim: '#bde0fe', symbol: 'spiral' },
+    { core: '#ff006e', glow: '#ff85a1', rim: '#ffe5ec', symbol: 'feather' }
+  ];
+
+  // --- Game State ---
+  let currentGrade = 1;
+  let stageProgress = 0; // 0..4 steps to fully awaken the Great Beacon, then cycles infinitely
+  let lanterns = [];
+  let sequence = []; // indices of lanterns in order
+  let expectedSequence = []; // forward or reverse depending on grade 3/4 rule
+  let reverseMode = false; // Grade 3 & 4 sometimes require reverse order!
+  let distractorIndex = -1; // Grade 2+ dark moth/shadow flicker
+  let userStep = 0;
+  let state = 'SHOWING'; // 'SHOWING', 'INPUT', 'HINT_REPLAY', 'ROUND_WIN'
+  let showStep = -1;
+  let showTimer = 0;
+  let stateTimer = 0;
+  let hoverLantern = -1;
+
+  // --- Entities & Animations ---
+  const stars = Array.from({ length: 85 }, () => ({
+    x: Math.random(),
+    y: Math.random() * 0.65,
+    r: 0.7 + Math.random() * 1.9,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.8 + Math.random() * 2.2
+  }));
+
+  const particles = [];
+  const fireSparks = [];
+  const energyBeams = [];
+
+  const phoenix = {
+    x: 0,
+    y: 0,
+    targetX: 0,
+    targetY: 0,
+    vx: 0,
+    vy: 0,
+    wingPhase: 0,
+    scale: 1,
+    facing: 1,
+    mood: 'happy', // 'happy', 'focus', 'oops', 'celebrate'
+    moodTimer: 0,
+    trail: []
+  };
+
+  const beacon = {
+    x: 0,
+    y: 0,
+    baseY: 0,
+    flameIntensity: 0.15,
+    targetIntensity: 0.15,
+    beamAngle: 0,
+    pulse: 0
+  };
+
+  // --- Grade Configurations ---
+  function getGradeConfig(grade) {
+    if (grade === 1) {
+      return {
+        totalLanterns: 4,
+        seqLen: 3 + (stageProgress % 2), // 3-4 elements
+        onDuration: 0.95,
+        gapDuration: 0.35,
+        hasDistractor: false,
+        allowReverse: false,
+        radius: 44
+      };
+    }
+    if (grade === 2) {
+      return {
+        totalLanterns: 6,
+        seqLen: 4 + (stageProgress % 2), // 4-5 elements
+        onDuration: 0.75,
+        gapDuration: 0.28,
+        hasDistractor: true, // 1 distracting dark-purple shadow flicker
+        allowReverse: false,
+        radius: 40
+      };
+    }
+    if (grade === 3) {
+      return {
+        totalLanterns: 7,
+        seqLen: 5 + (stageProgress % 3), // 5-7 elements
+        onDuration: 0.65,
+        gapDuration: 0.24,
+        hasDistractor: true,
+        allowReverse: true, // Reverse order challenge indicated by wind/moon sign
+        radius: 37
+      };
+    }
+    return {
+      totalLanterns: 9,
+      seqLen: 7 + (stageProgress % 3), // 7-9 elements
+      onDuration: 0.52,
+      gapDuration: 0.20,
+      hasDistractor: true,
+      allowReverse: true,
+      radius: 34
+    };
+  }
+
+  function layoutScene() {
+    beacon.x = W * 0.5;
+    beacon.baseY = H * 0.78;
+    beacon.y = H * 0.29;
+
+    const count = lanterns.length;
+    if (!count) return;
+
+    // Arrange lanterns in a graceful celestial arc around the Great Beacon
+    const rx = Math.min(W * 0.39, 460);
+    const ry = Math.min(H * 0.28, 220);
+    const centerY = H * 0.53;
+
+    lanterns.forEach((l, i) => {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      // Arc from left-bottom through top-arch to right-bottom, leaving clear space for the central lighthouse tower
+      const angle = Math.PI * (0.94 - t * 0.88);
+      // Slight staggering on higher grades for rich spatial memory
+      const waveOffset = (currentGrade >= 3 && i % 2 === 1) ? 28 : 0;
+      l.x = W * 0.5 + Math.cos(angle) * (rx + waveOffset);
+      l.y = centerY - Math.sin(angle) * ry + (i % 2 === 0 ? -10 : 14);
+    });
+
+    if (phoenix.x === 0 && phoenix.y === 0) {
+      phoenix.x = W * 0.22;
+      phoenix.y = H * 0.42;
+      phoenix.targetX = phoenix.x;
+      phoenix.targetY = phoenix.y;
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 18, speedScale = 1) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (40 + Math.random() * 140) * speedScale;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 30,
+        life: 0.55 + Math.random() * 0.55,
+        maxLife: 1.1,
+        r: 2.5 + Math.random() * 4.5,
+        color
+      });
+    }
+  }
+
+  function spawnEnergyBeam(fromX, fromY, toX, toY, color) {
+    energyBeams.push({
+      fromX, fromY, toX, toY,
+      progress: 0,
+      color
+    });
+  }
+
+  function startNewRound(keepSequence = false) {
+    const cfg = getGradeConfig(currentGrade);
+
+    if (!keepSequence) {
+      // Shuffle styles for variety
+      const shuffledStyles = [...LANTERN_STYLES].sort(() => Math.random() - 0.5);
+      lanterns = Array.from({ length: cfg.totalLanterns }, (_, i) => ({
+        id: i,
+        x: 0,
+        y: 0,
+        r: cfg.radius,
+        style: shuffledStyles[i % shuffledStyles.length],
+        lit: 0,
+        litType: 'normal', // 'normal', 'distractor', 'hint'
+        litOrderBadge: null,
+        bobPhase: Math.random() * Math.PI * 2,
+        shake: 0,
+        litPermanent: false
+      }));
+
+      layoutScene();
+
+      // Generate sequence (allow non-consecutive repeats on higher lengths, or distinct first)
+      sequence = [];
+      let lastIdx = -1;
+      for (let i = 0; i < cfg.seqLen; i++) {
+        let candidate;
+        do {
+          candidate = Math.floor(Math.random() * cfg.totalLanterns);
+        } while (candidate === lastIdx && cfg.totalLanterns > 2);
+        sequence.push(candidate);
+        lastIdx = candidate;
+      }
+
+      reverseMode = cfg.allowReverse && (stageProgress % 2 === 1);
+      expectedSequence = reverseMode ? [...sequence].reverse() : [...sequence];
+
+      // Pick a distractor lantern not currently flashing at the same beat
+      distractorIndex = -1;
+      if (cfg.hasDistractor) {
+        const candidates = lanterns.map((_, idx) => idx).filter(idx => !sequence.includes(idx));
+        if (candidates.length > 0) {
+          distractorIndex = candidates[Math.floor(Math.random() * candidates.length)];
+        } else {
+          distractorIndex = (sequence[0] + 1) % cfg.totalLanterns;
+        }
+      }
+    } else {
+      lanterns.forEach(l => {
+        l.lit = 0;
+        l.litPermanent = false;
+        l.litOrderBadge = null;
+        l.shake = 0;
+      });
+    }
+
+    userStep = 0;
+    state = 'SHOWING';
+    showStep = -1;
+    showTimer = 0.45;
+    phoenix.mood = 'focus';
+    phoenix.targetX = W * 0.5;
+    phoenix.targetY = H * 0.16;
+    replayBtn.classList.remove('ready');
+  }
+
+  function triggerReplay() {
+    if (state === 'SHOWING' || state === 'ROUND_WIN') return;
+    startNewRound(true);
+  }
+
+  // --- UI Event Listeners ---
+  gradeBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      ensureAudio();
+      gradeBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentGrade = Number(btn.dataset.grade);
+      stageProgress = 0;
+      beacon.targetIntensity = 0.15;
+      startNewRound(false);
+    });
+  });
+
+  replayBtn.addEventListener('click', () => {
+    ensureAudio();
+    triggerReplay();
+  });
+
+  nextBtn.addEventListener('click', () => {
+    ensureAudio();
+    stageProgress++;
+    beacon.targetIntensity = Math.min(1, 0.15 + (stageProgress % 5) * 0.21);
+    startNewRound(false);
+  });
+
+  // --- Canvas Interaction ---
+  function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top
+    };
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const pos = getPointerPos(e);
+    hoverLantern = -1;
+    for (let i = 0; i < lanterns.length; i++) {
+      const l = lanterns[i];
+      if (Math.hypot(pos.x - l.x, pos.y - l.y) <= l.r + 12) {
+        hoverLantern = i;
+        break;
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const pos = getPointerPos(e);
+
+    // Clicking the central beacon or phoenix during INPUT also replays the pattern gently
+    if (state === 'INPUT' && Math.hypot(pos.x - beacon.x, pos.y - beacon.y) < 55) {
+      triggerReplay();
+      return;
+    }
+
+    if (state !== 'INPUT') return;
+
+    let clickedIdx = -1;
+    for (let i = 0; i < lanterns.length; i++) {
+      const l = lanterns[i];
+      if (Math.hypot(pos.x - l.x, pos.y - l.y) <= l.r + 14) {
+        clickedIdx = i;
+        break;
+      }
+    }
+
+    if (clickedIdx === -1) return;
+
+    const l = lanterns[clickedIdx];
+    const expectedIdx = expectedSequence[userStep];
+
+    // Phoenix swoops toward the touched lantern
+    phoenix.targetX = l.x;
+    phoenix.targetY = l.y - l.r - 28;
+
+    if (clickedIdx === expectedIdx) {
+      // Correct step!
+      l.lit = 1;
+      l.litType = 'normal';
+      l.litPermanent = true;
+      l.litOrderBadge = userStep + 1;
+      playLanternTone(clickedIdx, false);
+      spawnParticles(l.x, l.y, l.style.rim, 20, 1.1);
+      spawnEnergyBeam(l.x, l.y, beacon.x, beacon.y, l.style.core);
+
+      userStep++;
+      phoenix.mood = 'happy';
+      phoenix.moodTimer = 0.6;
+
+      if (userStep >= expectedSequence.length) {
+        // Round Complete!
+        state = 'ROUND_WIN';
+        stateTimer = 2.1;
+        stageProgress++;
+        const cycleStep = stageProgress % 5;
+        beacon.targetIntensity = cycleStep === 0 ? 1.0 : 0.2 + cycleStep * 0.18;
+        beacon.pulse = 1.0;
+        phoenix.mood = 'celebrate';
+        phoenix.targetX = beacon.x;
+        phoenix.targetY = beacon.y - 75;
+        playBeaconTriumph();
+        spawnParticles(beacon.x, beacon.y, '#ffd166', 55, 1.6);
+        spawnParticles(beacon.x, beacon.y, '#ff5e3a', 35, 1.3);
+        replayBtn.classList.remove('ready');
+      }
+    } else {
+      // Friendly hint without harsh penalty: show which one was expected, then replay pattern
+      l.shake = 1.0;
+      playGentleHintSound();
+      phoenix.mood = 'oops';
+      phoenix.moodTimer = 1.2;
+
+      const rightLantern = lanterns[expectedIdx];
+      rightLantern.lit = 1.0;
+      rightLantern.litType = 'hint';
+      spawnParticles(rightLantern.x, rightLantern.y, '#ffffff', 16, 0.7);
+
+      state = 'HINT_REPLAY';
+      stateTimer = 1.15;
+      replayBtn.classList.remove('ready');
+    }
+  });
+
+  // --- Update Loop ---
+  let lastTime = performance.now();
+
+  function update(dt) {
+    const cfg = getGradeConfig(currentGrade);
+
+    // Update lanterns
+    lanterns.forEach((l, i) => {
+      l.bobPhase += dt * (1.8 + (i % 3) * 0.3);
+      if (!l.litPermanent) {
+        l.lit = Math.max(0, l.lit - dt * 1.9);
+      } else {
+        l.lit = 0.85 + Math.sin(l.bobPhase * 2) * 0.15;
+      }
+      if (l.shake > 0) {
+        l.shake = Math.max(0, l.shake - dt * 2.8);
+      }
+    });
+
+    // State Machine
+    if (state === 'SHOWING') {
+      showTimer -= dt;
+      if (showTimer <= 0) {
+        showStep++;
+        if (showStep < sequence.length) {
+          const targetIdx = sequence[showStep];
+          const l = lanterns[targetIdx];
+          l.lit = 1.0;
+          l.litType = 'normal';
+          playLanternTone(targetIdx, false);
+          spawnParticles(l.x, l.y, l.style.glow, 14, 0.8);
+
+          // Phoenix flies near the flashing lantern to guide attention
+          phoenix.targetX = l.x;
+          phoenix.targetY = l.y - l.r - 34;
+
+          // Grade 2+: Occasional shadow-moth distractor flash on another lantern
+          if (cfg.hasDistractor && showStep === Math.floor(sequence.length / 2) && distractorIndex !== -1 && distractorIndex !== targetIdx) {
+            const dLantern = lanterns[distractorIndex];
+            dLantern.lit = 0.95;
+            dLantern.litType = 'distractor';
+            playLanternTone(distractorIndex, true);
+          }
+
+          showTimer = cfg.onDuration + cfg.gapDuration;
+        } else {
+          // Done showing -> switch to INPUT
+          state = 'INPUT';
+          phoenix.targetX = W * 0.5;
+          phoenix.targetY = H * 0.15;
+          phoenix.mood = 'happy';
+          replayBtn.classList.add('ready');
+        }
+      }
+    } else if (state === 'HINT_REPLAY') {
+      stateTimer -= dt;
+      if (stateTimer <= 0) {
+        startNewRound(true);
+      }
+    } else if (state === 'ROUND_WIN') {
+      stateTimer -= dt;
+      // Phoenix circles triumphantly around the beacon
+      const orbitAngle = performance.now() * 0.005;
+      phoenix.targetX = beacon.x + Math.cos(orbitAngle) * 95;
+      phoenix.targetY = beacon.y - 45 + Math.sin(orbitAngle * 2) * 22;
+
+      if (stateTimer <= 0) {
+        if (stageProgress % 5 === 0) {
+          beacon.targetIntensity = 0.25; // Start next constellation cycle
+        }
+        startNewRound(false);
+      }
+    }
+
+    // Smoothly animate Phoenix
+    const dx = phoenix.targetX - phoenix.x;
+    const dy = phoenix.targetY - phoenix.y;
+    phoenix.vx = dx * 5.2;
+    phoenix.vy = dy * 5.2;
+    phoenix.x += phoenix.vx * dt;
+    phoenix.y += phoenix.vy * dt + Math.sin(performance.now() * 0.006) * 0.45;
+    phoenix.wingPhase += dt * (state === 'ROUND_WIN' ? 16 : 10);
+    if (Math.abs(dx) > 4) {
+      phoenix.facing = dx > 0 ? 1 : -1;
+    }
+    if (phoenix.moodTimer > 0) {
+      phoenix.moodTimer -= dt;
+      if (phoenix.moodTimer <= 0 && state === 'INPUT') {
+        phoenix.mood = 'happy';
+      }
+    }
+
+    // Phoenix fire tail trail
+    phoenix.trail.push({ x: phoenix.x, y: phoenix.y + 6, life: 0.45 });
+    if (phoenix.trail.length > 22) phoenix.trail.shift();
+    phoenix.trail.forEach(t => t.life -= dt);
+
+    // Ambient fire sparks rising from bottom
+    if (Math.random() < 0.35) {
+      fireSparks.push({
+        x: Math.random() * W,
+        y: H + 10,
+        vx: (Math.random() - 0.5) * 25,
+        vy: -30 - Math.random() * 55,
+        r: 1.2 + Math.random() * 2.2,
+        life: 3 + Math.random() * 3,
+        maxLife: 6
+      });
+    }
+
+    for (let i = fireSparks.length - 1; i >= 0; i--) {
+      const s = fireSparks[i];
+      s.x += s.vx * dt + Math.sin(performance.now() * 0.002 + i) * 0.3;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      if (s.life <= 0 || s.y < -10) fireSparks.splice(i, 1);
+    }
+
+    // Update burst particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update energy beams
+    for (let i = energyBeams.length - 1; i >= 0; i--) {
+      const b = energyBeams[i];
+      b.progress += dt * 2.6;
+      if (b.progress >= 1.2) energyBeams.splice(i, 1);
+    }
+
+    // Update Beacon
+    beacon.flameIntensity += (beacon.targetIntensity - beacon.flameIntensity) * dt * 3.5;
+    beacon.beamAngle += dt * 0.55;
+    beacon.pulse = Math.max(0, beacon.pulse - dt * 1.4);
+  }
+
+  // --- Rendering Functions ---
+  function drawBackground(time) {
+    // Rich twilight-to-midnight volcanic archipelago sky
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+    skyGrad.addColorStop(0, '#090617');
+    skyGrad.addColorStop(0.45, '#191038');
+    skyGrad.addColorStop(0.78, '#361947');
+    skyGrad.addColorStop(1, '#120b24');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle aurora ribbons
+    ctx.save();
+    ctx.globalAlpha = 0.14;
+    const auroraGrad = ctx.createLinearGradient(0, H * 0.1, W, H * 0.45);
+    auroraGrad.addColorStop(0, '#ff6b35');
+    auroraGrad.addColorStop(0.5, '#9b5de5');
+    auroraGrad.addColorStop(1, '#00bbf9');
+    ctx.fillStyle = auroraGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.25);
+    for (let x = 0; x <= W; x += 60) {
+      const y = H * 0.22 + Math.sin(x * 0.004 + time * 0.7) * 35;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H * 0.42);
+    ctx.lineTo(0, H * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Twinkling stars
+    stars.forEach(st => {
+      const alpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * st.speed + st.phase));
+      ctx.fillStyle = `rgba(255, 244, 214, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(st.x * W, st.y * H, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Distant volcanic islands & sea horizon
+    const seaY = H * 0.76;
+
+    // Distant mountain silhouettes
+    ctx.fillStyle = '#140c29';
+    ctx.beginPath();
+    ctx.moveTo(0, seaY);
+    ctx.lineTo(W * 0.12, seaY - 75);
+    ctx.lineTo(W * 0.24, seaY - 25);
+    ctx.lineTo(W * 0.36, seaY - 95);
+    ctx.lineTo(W * 0.50, seaY - 30);
+    ctx.lineTo(W * 0.68, seaY - 110);
+    ctx.lineTo(W * 0.84, seaY - 40);
+    ctx.lineTo(W * 0.94, seaY - 80);
+    ctx.lineTo(W, seaY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sea water with warm beacon reflection
+    const seaGrad = ctx.createLinearGradient(0, seaY, 0, H);
+    seaGrad.addColorStop(0, '#141b3a');
+    seaGrad.addColorStop(1, '#080b1a');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, seaY, W, H - seaY);
+
+    // Shimmering water ripples
+    ctx.save();
+    for (let i = 0; i < 14; i++) {
+      const ry = seaY + 12 + i * ((H - seaY) / 14);
+      const rw = 80 + (1 - i / 14) * 220 * beacon.flameIntensity;
+      const rx = beacon.x - rw * 0.5 + Math.sin(time * 2 + i) * 14;
+      ctx.fillStyle = `rgba(255, 175, 75, ${(0.06 + beacon.flameIntensity * 0.14) * (1 - i / 16)})`;
+      ctx.beginPath();
+      ctx.ellipse(rx + rw * 0.5, ry, rw * 0.5, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Central rocky crag supporting the Great Beacon
+    ctx.fillStyle = '#1b1130';
+    ctx.beginPath();
+    ctx.moveTo(beacon.x - 135, H);
+    ctx.quadraticCurveTo(beacon.x - 95, seaY - 15, beacon.x - 52, seaY - 35);
+    ctx.lineTo(beacon.x + 52, seaY - 35);
+    ctx.quadraticCurveTo(beacon.x + 95, seaY - 15, beacon.x + 135, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawBeacon(time) {
+    const bx = beacon.x;
+    const by = beacon.y;
+    const base = H * 0.76 - 30;
+
+    // Sweeping lighthouse light beams when active
+    if (beacon.flameIntensity > 0.25) {
+      ctx.save();
+      ctx.translate(bx, by);
+      const beamAlpha = (beacon.flameIntensity - 0.2) * 0.28;
+      for (let side = -1; side <= 1; side += 2) {
+        const angle = Math.sin(beacon.beamAngle) * 0.35 + (side === 1 ? 0 : Math.PI);
+        ctx.save();
+        ctx.rotate(angle);
+        const beamGrad = ctx.createLinearGradient(0, 0, 480, 0);
+        beamGrad.addColorStop(0, `rgba(255, 224, 130, ${beamAlpha})`);
+        beamGrad.addColorStop(1, 'rgba(255, 160, 50, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(480, -95);
+        ctx.lineTo(480, 95);
+        ctx.lineTo(0, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Ornate Stone & Gold Lighthouse Tower
+    const towerGrad = ctx.createLinearGradient(bx - 36, by, bx + 36, base);
+    towerGrad.addColorStop(0, '#3a275c');
+    towerGrad.addColorStop(0.5, '#271942');
+    towerGrad.addColorStop(1, '#180f2b');
+    ctx.fillStyle = towerGrad;
+
+    ctx.beginPath();
+    ctx.moveTo(bx - 22, by + 24);
+    ctx.lineTo(bx + 22, by + 24);
+    ctx.lineTo(bx + 38, base);
+    ctx.lineTo(bx - 38, base);
+    ctx.closePath();
+    ctx.fill();
+
+    // Decorative golden bands & spiral window slits on the tower
+    ctx.strokeStyle = 'rgba(255, 198, 92, 0.45)';
+    ctx.lineWidth = 2.5;
+    [0.25, 0.55, 0.82].forEach((ratio, idx) => {
+      const yBand = by + 24 + (base - (by + 24)) * ratio;
+      const halfW = 22 + 16 * ratio;
+      ctx.beginPath();
+      ctx.moveTo(bx - halfW, yBand);
+      ctx.lineTo(bx + halfW, yBand);
+      ctx.stroke();
+
+      // Glowing slit window
+      ctx.fillStyle = beacon.flameIntensity > 0.35 + idx * 0.2 ? '#ffbe0b' : '#4a356e';
+      ctx.beginPath();
+      ctx.roundRect(bx - 4, yBand - 24, 8, 16, 4);
+      ctx.fill();
+    });
+
+    // Upper balcony
+    ctx.fillStyle = '#483070';
+    ctx.beginPath();
+    ctx.roundRect(bx - 30, by + 18, 60, 9, 4);
+    ctx.fill();
+
+    // Beacon Glass Cage & Roof Spire
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx - 20, by + 18);
+    ctx.lineTo(bx - 16, by - 16);
+    ctx.lineTo(bx + 16, by - 16);
+    ctx.lineTo(bx + 20, by + 18);
+    ctx.stroke();
+
+    // Conical spire roof
+    ctx.fillStyle = '#ff6b35';
+    ctx.beginPath();
+    ctx.moveTo(bx - 24, by - 16);
+    ctx.lineTo(bx, by - 46);
+    ctx.lineTo(bx + 24, by - 16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Beacon Flame Core
+    const glowR = 26 + beacon.flameIntensity * 65 + beacon.pulse * 35;
+    const radial = ctx.createRadialGradient(bx, by, 2, bx, by, glowR);
+    radial.addColorStop(0, `rgba(255, 250, 210, ${0.4 + beacon.flameIntensity * 0.6})`);
+    radial.addColorStop(0.45, `rgba(255, 155, 40, ${beacon.flameIntensity * 0.65})`);
+    radial.addColorStop(1, 'rgba(255, 90, 20, 0)');
+    ctx.fillStyle = radial;
+    ctx.beginPath();
+    ctx.arc(bx, by, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated flame tongue inside lantern room
+    const fScale = 0.45 + beacon.flameIntensity * 0.85;
+    ctx.save();
+    ctx.translate(bx, by + 10);
+    ctx.scale(fScale, fScale);
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.moveTo(0, -28 + Math.sin(time * 12) * 3);
+    ctx.quadraticCurveTo(14, -10, 0, 4);
+    ctx.quadraticCurveTo(-14, -10, 0, -28 + Math.sin(time * 12) * 3);
+    ctx.fill();
+    ctx.restore();
+
+    // Reverse-Order Visual Signifier (Lunar Crescent Wind Spiral above Beacon on Grade 3/4 reverse rounds)
+    if (reverseMode) {
+      const signY = by - 76;
+      ctx.save();
+      ctx.translate(bx, signY);
+      ctx.strokeStyle = '#72efdd';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#72efdd';
+      ctx.shadowBlur = 12;
+      // Circular counter-clockwise arrow icon (no words needed!)
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, -Math.PI * 0.2, Math.PI * 1.35);
+      ctx.stroke();
+      ctx.fillStyle = '#72efdd';
+      ctx.beginPath();
+      ctx.moveTo(-13, -9);
+      ctx.lineTo(-20, -2);
+      ctx.lineTo(-9, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawLanternSymbol(symbol, r, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const s = r * 0.42;
+
+    if (symbol === 'sun') {
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.78);
+        ctx.lineTo(Math.cos(a) * s * 1.15, Math.sin(a) * s * 1.15);
+        ctx.stroke();
+      }
+    } else if (symbol === 'diamond') {
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.78, 0);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.78, 0);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (symbol === 'wave') {
+      ctx.beginPath();
+      ctx.moveTo(-s, 0);
+      ctx.quadraticCurveTo(-s * 0.5, -s * 0.7, 0, 0);
+      ctx.quadraticCurveTo(s * 0.5, s * 0.7, s, 0);
+      ctx.stroke();
+    } else if (symbol === 'petal') {
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 2);
+        ctx.beginPath();
+        ctx.ellipse(0, -s * 0.48, s * 0.25, s * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (symbol === 'crescent') {
+      ctx.beginPath();
+      ctx.arc(-s * 0.15, 0, s * 0.85, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.quadraticCurveTo(s * 0.15, 0, -s * 0.15 + Math.cos(-Math.PI * 0.42) * s * 0.85, Math.sin(-Math.PI * 0.42) * s * 0.85);
+      ctx.fill();
+    } else if (symbol === 'leaf') {
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.quadraticCurveTo(s * 0.9, 0, 0, s);
+      ctx.quadraticCurveTo(-s * 0.9, 0, 0, -s);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.6);
+      ctx.lineTo(0, s * 0.6);
+      ctx.stroke();
+    } else if (symbol === 'star') {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? s : s * 0.42;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else if (symbol === 'spiral') {
+      ctx.beginPath();
+      for (let a = 0; a < Math.PI * 3.5; a += 0.25) {
+        const rad = (a / (Math.PI * 3.5)) * s;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (a === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    } else {
+      // feather
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.6, s * 0.7);
+      ctx.quadraticCurveTo(0, -s * 0.9, s * 0.7, -s * 0.7);
+      ctx.quadraticCurveTo(s * 0.4, s * 0.3, -s * 0.6, s * 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawLanterns(time) {
+    lanterns.forEach((l, idx) => {
+      const bobY = Math.sin(l.bobPhase) * 6;
+      const shakeX = l.shake > 0 ? Math.sin(l.shake * 35) * 9 * l.shake : 0;
+      const cx = l.x + shakeX;
+      const cy = l.y + bobY;
+      const isHovered = hoverLantern === idx && state === 'INPUT';
+      const scale = (isHovered ? 1.09 : 1) + l.lit * 0.1;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Silky suspension thread fading up into the night sky
+      const threadGrad = ctx.createLinearGradient(0, -l.r, 0, -l.r - 90);
+      threadGrad.addColorStop(0, 'rgba(255, 214, 130, 0.45)');
+      threadGrad.addColorStop(1, 'rgba(255, 214, 130, 0)');
+      ctx.strokeStyle = threadGrad;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -l.r);
+      ctx.lineTo(0, -l.r - 90);
+      ctx.stroke();
+
+      ctx.scale(scale, scale);
+
+      // Outer radiant halo when lit
+      if (l.lit > 0.02) {
+        const haloR = l.r * (1.5 + l.lit * 1.1);
+        const halo = ctx.createRadialGradient(0, 0, l.r * 0.3, 0, 0, haloR);
+        if (l.litType === 'distractor') {
+          // Smokey violet shadow-moth flicker for Grade 2+ distractor
+          halo.addColorStop(0, `rgba(114, 9, 183, ${l.lit * 0.85})`);
+          halo.addColorStop(1, 'rgba(58, 12, 163, 0)');
+        } else if (l.litType === 'hint') {
+          halo.addColorStop(0, `rgba(255, 255, 255, ${l.lit * 0.9})`);
+          halo.addColorStop(1, 'rgba(255, 209, 102, 0)');
+        } else {
+          halo.addColorStop(0, l.style.glow);
+          halo.addColorStop(1, 'rgba(255, 140, 0, 0)');
+        }
+        ctx.globalAlpha = Math.min(1, l.lit * 0.9);
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Lantern Ornate Frame (Top & Bottom bronze/gold caps)
+      ctx.fillStyle = '#3c2459';
+      ctx.strokeStyle = l.lit > 0.2 ? l.style.rim : 'rgba(255, 198, 109, 0.5)';
+      ctx.lineWidth = 2.2;
+
+      // Top cap
+      ctx.beginPath();
+      ctx.roundRect(-l.r * 0.45, -l.r - 6, l.r * 0.9, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bottom cap + tassel
+      ctx.beginPath();
+      ctx.roundRect(-l.r * 0.4, l.r - 3, l.r * 0.8, 8, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = l.style.rim;
+      ctx.beginPath();
+      ctx.moveTo(0, l.r + 5);
+      ctx.lineTo(Math.sin(time * 3 + idx) * 4, l.r + 22);
+      ctx.stroke();
+
+      // Lantern Paper/Crystal Body (rich patterned gradient, never flat white)
+      const bodyGrad = ctx.createRadialGradient(0, -l.r * 0.15, 4, 0, 0, l.r);
+      if (l.lit > 0.15) {
+        if (l.litType === 'distractor') {
+          bodyGrad.addColorStop(0, '#c77dff');
+          bodyGrad.addColorStop(1, '#3c096c');
+        } else {
+          bodyGrad.addColorStop(0, '#fff8d6');
+          bodyGrad.addColorStop(0.55, l.style.core);
+          bodyGrad.addColorStop(1, l.style.glow);
+        }
+      } else {
+        bodyGrad.addColorStop(0, '#3b245e');
+        bodyGrad.addColorStop(0.75, '#25153d');
+        bodyGrad.addColorStop(1, '#190e2b');
+      }
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, l.r * 0.86, l.r, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Decorative vertical ribs on lantern
+      ctx.strokeStyle = l.lit > 0.2 ? 'rgba(255, 245, 200, 0.55)' : 'rgba(255, 196, 110, 0.22)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, l.r * 0.44, l.r, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, l.r * 0.86, l.r, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Distinctive inner emblem (helps Grade 3/4 dual-attribute recognition: color + shape)
+      const emblemColor = l.lit > 0.2 ? '#ffffff' : l.style.rim;
+      ctx.globalAlpha = l.lit > 0.2 ? 0.95 : 0.55;
+      drawLanternSymbol(l.style.symbol, l.r, emblemColor);
+      ctx.globalAlpha = 1;
+
+      // Subtle step dot indicator if already lit by player in this round
+      if (l.litOrderBadge !== null) {
+        ctx.fillStyle = '#1d1133';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(l.r * 0.68, -l.r * 0.68, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffe89e';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(l.litOrderBadge), l.r * 0.68, -l.r * 0.67);
+      }
+
+      ctx.restore();
+    });
+  }
+
+  function drawEnergyBeams() {
+    energyBeams.forEach(b => {
+      const t = Math.min(1, b.progress);
+      const curX = b.fromX + (b.toX - b.fromX) * t;
+      const curY = b.fromY + (b.toY - b.fromY) * t - Math.sin(t * Math.PI) * 45;
+
+      ctx.save();
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 4 * (1 - Math.abs(b.progress - 0.6));
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(b.fromX, b.fromY);
+      ctx.quadraticCurveTo((b.fromX + b.toX) * 0.5, Math.min(b.fromY, b.toY) - 45, curX, curY);
+      ctx.stroke();
+
+      // Leading spark orb
+      ctx.fillStyle = '#fff8d6';
+      ctx.beginPath();
+      ctx.arc(curX, curY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  function drawPhoenix() {
+    // Draw glowing feather trail first
+    for (let i = 0; i < phoenix.trail.length; i++) {
+      const tr = phoenix.trail[i];
+      if (tr.life <= 0) continue;
+      const ratio = tr.life / 0.45;
+      ctx.fillStyle = `rgba(255, ${Math.round(110 + ratio * 120)}, 30, ${ratio * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, 3 + ratio * 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.save();
+    ctx.translate(phoenix.x, phoenix.y);
+    ctx.scale(phoenix.facing, 1);
+
+    const wingFlap = Math.sin(phoenix.wingPhase);
+    const bodyTilt = Math.max(-0.35, Math.min(0.35, phoenix.vy * 0.0012));
+    ctx.rotate(bodyTilt);
+
+    // Warm Phoenix Aura
+    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
+    aura.addColorStop(0, 'rgba(255, 200, 70, 0.55)');
+    aura.addColorStop(1, 'rgba(255, 80, 20, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing three-plume tail feathers
+    const tailColors = ['#ff4d2b', '#ff9e00', '#ffd166'];
+    for (let i = 0; i < 3; i++) {
+      const wave = Math.sin(phoenix.wingPhase * 0.7 + i * 1.1) * 7;
+      ctx.strokeStyle = tailColors[i];
+      ctx.lineWidth = 4 - i * 0.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-10, 4 + i * 2);
+      ctx.quadraticCurveTo(-28, 8 + i * 5 + wave, -42, -2 + i * 7 - wave);
+      ctx.stroke();
+    }
+
+    // Back Wing
+    ctx.save();
+    ctx.translate(-2, -3);
+    ctx.rotate(-0.35 + wingFlap * 0.65);
+    ctx.fillStyle = '#e85d04';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-16, -26, -30, -12);
+    ctx.quadraticCurveTo(-18, 2, 0, 4);
+    ctx.fill();
+    ctx.restore();
+
+    // Plump Little Phoenix Body
+    const bodyGrad = ctx.createRadialGradient(4, -4, 3, 0, 0, 18);
+    bodyGrad.addColorStop(0, '#ffe169');
+    bodyGrad.addColorStop(0.55, '#ff7b00');
+    bodyGrad.addColorStop(1, '#d00000');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 16, 13, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head & Golden Crown Crest
+    ctx.beginPath();
+    ctx.arc(11, -8, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crown feathers
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(8, -17);
+    ctx.quadraticCurveTo(2, -28, -5, -24);
+    ctx.moveTo(11, -17);
+    ctx.quadraticCurveTo(8, -30, 1, -29);
+    ctx.stroke();
+
+    // Expressive Eye
+    ctx.fillStyle = '#1b0d2e';
+    ctx.beginPath();
+    ctx.arc(14.5, -9, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(15.3, -9.8, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute Golden Beak
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(20, -9);
+    ctx.lineTo(26, -6.5);
+    ctx.lineTo(20, -4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front Wing
+    ctx.save();
+    ctx.translate(1, -1);
+    ctx.rotate(0.2 - wingFlap * 0.75);
+    const wingGrad = ctx.createLinearGradient(0, 0, -24, -18);
+    wingGrad.addColorStop(0, '#ffbe0b');
+    wingGrad.addColorStop(1, '#f48c06');
+    ctx.fillStyle = wingGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-12, -24, -27, -10);
+    ctx.quadraticCurveTo(-14, 5, 0, 5);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    fireSparks.forEach(s => {
+      const a = Math.min(1, s.life / 1.5) * 0.55;
+      ctx.fillStyle = `rgba(255, 175, 65, ${a})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    particles.forEach(p => {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    update(dt);
+
+    const time = now * 0.001;
+    drawBackground(time);
+    drawBeacon(time);
+    drawEnergyBeams();
+    drawLanterns(time);
+    drawPhoenix();
+    drawParticles();
+
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize
+  resize();
+  startNewRound(false);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
