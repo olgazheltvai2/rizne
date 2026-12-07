@@ -1,14 +1,16 @@
 /* ============================================================================
-   addons.js — Розширені модулі для Візуальної Дошки Уроків (v5)
+   addons.js — Розширені модулі для Візуальної Дошки Уроків (v6)
    Включає:
    1. Приховування панелі інструментів та фільтрів під кнопку "👁️"
    2. Окреме налаштування розміру "Панелі/кнопок" та "Ігор" + Анти-зум для 2-х екранів
-   3. Кнопка швидкого перенесення картки в наступний урок (⏭️) зі створенням уроку за потреби
-   4. Повноцінний міні-календар на місяць у кожному уроці + інтерактивний календар редагування
-   5. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
-   6. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
-   7. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
-   8. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
+   3. Кнопка швидкого перенесення картки в наступний урок (⏭️) — для ВСІХ типів карток
+   4. Масове додавання будь-якого матеріалу іншим учням галочками (📤 або правий клік)
+      у кінець останнього уроку з підсвіткою тих, у кого гра вже була
+   5. Повноцінний міні-календар на місяць у кожному уроці + інтерактивний календар
+   6. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
+   7. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
+   8. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
+   9. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
    ============================================================================ */
 
 (function () {
@@ -96,6 +98,16 @@
     let catalogSearchQuery = '';
     let catalogTypeFilter = 'all';
 
+    // Стан модалки масового призначення учням
+    let bulkAssignContext = {
+        lessonId: null,
+        cardId: null,
+        sourceBoardId: null,
+        selectedIds: {},
+        alreadyAssignedMap: {},
+        searchQuery: ''
+    };
+
     /* ------------------------------------------------------------------------
        0. ДОДАТКОВІ СТИЛІ
        ------------------------------------------------------------------------ */
@@ -121,6 +133,22 @@
             '/* Окреме масштабування панелей та кнопок (НЕ впливає на розмір карток ігор) */',
             'header, footer, #subboardsSection, #lessonsContainer section > div:first-child {',
             '    zoom: var(--vlb-ui-scale, 1);',
+            '}',
+            '',
+            '/* ФІКС БАГУ: панель кнопок на картці ніколи не обрізається на вузьких картках (ПК, PDF, квадратні ігри) */',
+            '.card-thumb-box .vlb-card-actionbar {',
+            '    max-width: calc(100% - 6px) !important;',
+            '    flex-wrap: wrap !important;',
+            '    justify-content: flex-end !important;',
+            '    gap: 2px !important;',
+            '    padding: 2px !important;',
+            '}',
+            '.card-thumb-box .vlb-card-actionbar > button {',
+            '    width: 21px !important;',
+            '    height: 21px !important;',
+            '    font-size: 11px !important;',
+            '    line-height: 1 !important;',
+            '    flex-shrink: 0 !important;',
             '}',
             '',
             '/* Рамка для текстових завдань (Насичена бурштиново-золота) */',
@@ -362,6 +390,16 @@
 
         // Ctrl + / Ctrl - / Ctrl 0 на дошці змінює ЛИШЕ розмір ігор (без впливу на 2-й екран і панель!)
         window.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                const bulkM = document.getElementById('vlbBulkAssignModal');
+                if (bulkM) bulkM.classList.add('hidden');
+                const histM = document.getElementById('gameUsageHistoryModal');
+                if (histM) histM.classList.add('hidden');
+                const txtM = document.getElementById('vlbTextReaderModal');
+                if (txtM) txtM.classList.add('hidden');
+                return;
+            }
+
             if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
             const lbModal = document.getElementById('lightboxModal');
             if (lbModal && !lbModal.classList.contains('hidden')) return;
@@ -643,7 +681,382 @@
     }
 
     /* ------------------------------------------------------------------------
-       4. ІНТЕРАКТИВНИЙ КАЛЕНДАР + ПОТУЖНИЙ МІНІ-КАЛЕНДАР НА МІСЯЦЬ У РЯДКУ УРОКУ
+       4. МАСОВЕ ДОДАВАННЯ МАТЕРІАЛУ ІНШИМ УЧНЯМ (ГАЛОЧКАМИ В КІНЕЦЬ ОСТАННЬОГО УРОКУ)
+       ------------------------------------------------------------------------ */
+    function getAllStudentBoardsOrdered() {
+        const state = VLB.getState();
+        if (!state || !Array.isArray(state.boards)) return [];
+
+        const result = [];
+        const visited = {};
+
+        const studentsRoot = state.boards.find(function (b) {
+            return b.id === 'b_root_students' || ((b.parentId === null || typeof b.parentId === 'undefined') && (b.name || '').toLowerCase().indexOf('учн') !== -1);
+        });
+
+        function walkStudents(parentId, groupTrail) {
+            const children = VLB.getChildBoards(parentId);
+            children.forEach(function (ch) {
+                if (visited[ch.id]) return;
+                visited[ch.id] = true;
+                const subChildren = VLB.getChildBoards(ch.id);
+                const hasLessons = Array.isArray(ch.lessons) && ch.lessons.length > 0;
+
+                // Якщо це учень (кінцева дошка) або група з власними уроками — показуємо у списку
+                if (subChildren.length === 0 || hasLessons) {
+                    result.push({
+                        board: ch,
+                        groupLabel: groupTrail.join(' › ')
+                    });
+                }
+
+                if (subChildren.length > 0) {
+                    walkStudents(ch.id, groupTrail.concat([ch.name]));
+                }
+            });
+        }
+
+        if (studentsRoot) {
+            walkStudents(studentsRoot.id, []);
+        } else {
+            state.boards.forEach(function (b) {
+                if (visited[b.id] || !isStudentBoard(b.id)) return;
+                const subChildren = VLB.getChildBoards(b.id);
+                const hasLessons = Array.isArray(b.lessons) && b.lessons.length > 0;
+                if (subChildren.length === 0 || hasLessons) {
+                    visited[b.id] = true;
+                    result.push({ board: b, groupLabel: '' });
+                }
+            });
+        }
+
+        return result;
+    }
+
+    function ensureBulkAssignModalExists() {
+        if (document.getElementById('vlbBulkAssignModal')) return;
+
+        const modal = document.createElement('div');
+        modal.id = 'vlbBulkAssignModal';
+        modal.className = 'fixed inset-0 z-50 hidden modal-bg flex items-center justify-center p-3 sm:p-4';
+        modal.innerHTML =
+            '<div class="bg-[#111827] border-2 border-indigo-500/60 rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">' +
+                '<div class="px-5 py-3.5 bg-gray-900 border-b border-gray-800 flex items-center justify-between gap-2">' +
+                    '<div class="flex items-center gap-2 min-w-0">' +
+                        '<span class="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-xs font-extrabold">📤</span>' +
+                        '<h3 class="font-bold text-sm sm:text-base text-white truncate">Масово додати матеріал учням</h3>' +
+                    '</div>' +
+                    '<button type="button" id="vlbBulkCloseTopBtn" class="text-gray-400 hover:text-white px-2 py-1 rounded-lg hover:bg-gray-800 cursor-pointer">✕</button>' +
+                '</div>' +
+
+                '<div class="px-5 pt-3.5 pb-2.5 bg-gray-900/60 border-b border-gray-800 space-y-2.5">' +
+                    '<div id="vlbBulkCardPreview" class="flex items-center gap-3 bg-gray-950 border border-gray-800 rounded-xl p-2.5"></div>' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                        '<input id="vlbBulkSearchInput" type="text" placeholder="🔍 Пошук учня за ім\'ям..." ' +
+                            'class="flex-1 min-w-[170px] bg-gray-950 border border-gray-700 focus:border-indigo-500 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none">' +
+                        '<div class="flex items-center gap-1.5 flex-wrap">' +
+                            '<button type="button" id="vlbBulkSelectNewBtn" class="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-700 border border-emerald-500/50 text-emerald-200 hover:text-white text-[11px] font-bold cursor-pointer transition">⚡ Обрати всіх нових</button>' +
+                            '<button type="button" id="vlbBulkClearAllBtn" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-[11px] font-semibold cursor-pointer transition">Зняти всі</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div id="vlbBulkStudentsList" class="p-4 overflow-y-auto space-y-2 flex-1 bg-[#0b101d]"></div>' +
+
+                '<div class="px-5 py-3.5 bg-gray-900 border-t border-gray-800 flex flex-wrap items-center justify-between gap-2">' +
+                    '<div id="vlbBulkFooterHint" class="text-[11px] text-gray-400">Матеріал додасться в кінець останнього уроку кожного обраного учня</div>' +
+                    '<div class="flex items-center gap-2 ml-auto">' +
+                        '<button type="button" id="vlbBulkCancelBtn" class="px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-semibold cursor-pointer">Скасувати</button>' +
+                        '<button type="button" id="vlbBulkConfirmBtn" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg cursor-pointer transition">✅ Додати обраним (0)</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+
+        document.body.appendChild(modal);
+
+        const closeBulk = function () { modal.classList.add('hidden'); };
+        document.getElementById('vlbBulkCloseTopBtn').addEventListener('click', closeBulk);
+        document.getElementById('vlbBulkCancelBtn').addEventListener('click', closeBulk);
+        modal.addEventListener('click', function (e) { if (e.target === modal) closeBulk(); });
+
+        document.getElementById('vlbBulkSearchInput').addEventListener('input', function (e) {
+            bulkAssignContext.searchQuery = (e.target.value || '').trim().toLowerCase();
+            renderBulkAssignStudentsList();
+        });
+
+        document.getElementById('vlbBulkSelectNewBtn').addEventListener('click', function () {
+            const students = getAllStudentBoardsOrdered();
+            students.forEach(function (item) {
+                const bId = item.board.id;
+                const isSource = bId === bulkAssignContext.sourceBoardId;
+                const alreadyHits = bulkAssignContext.alreadyAssignedMap[bId] || [];
+                if (!isSource && alreadyHits.length === 0) {
+                    bulkAssignContext.selectedIds[bId] = true;
+                }
+            });
+            renderBulkAssignStudentsList();
+        });
+
+        document.getElementById('vlbBulkClearAllBtn').addEventListener('click', function () {
+            bulkAssignContext.selectedIds = {};
+            renderBulkAssignStudentsList();
+        });
+
+        document.getElementById('vlbBulkStudentsList').addEventListener('change', function (e) {
+            const chk = e.target.closest('input[data-bulk-student-id]');
+            if (!chk) return;
+            const bId = chk.dataset.bulkStudentId;
+            if (chk.checked) bulkAssignContext.selectedIds[bId] = true;
+            else delete bulkAssignContext.selectedIds[bId];
+            updateBulkAssignConfirmButton();
+            const row = chk.closest('[data-bulk-row]');
+            if (row) {
+                row.classList.toggle('ring-2', chk.checked);
+                row.classList.toggle('ring-indigo-400', chk.checked);
+            }
+        });
+
+        document.getElementById('vlbBulkConfirmBtn').addEventListener('click', executeBulkAssignToStudents);
+    }
+
+    function openBulkAssignModal(lessonId, cardId) {
+        const found = VLB.findLessonAndCard(lessonId, cardId);
+        if (!found || !found.card || !found.board) return;
+
+        ensureBulkAssignModalExists();
+
+        const card = found.card;
+        const isTxt = isTextTaskCard(card);
+        const cType = isTxt ? 'text' : VLB.classifyCard(card);
+        const galCount = VLB.getCardGalleryCount(card);
+        const fInfo = isTxt
+            ? { frameClass: 'frame-text', badgeText: '📝 Текст', badgeClass: 'bg-amber-500 text-gray-950' }
+            : VLB.getFrameInfo(cType, galCount);
+
+        const occ = findCardOccurrencesEverywhere(card, null);
+        const alreadyMap = {};
+        occ.allHits.forEach(function (h) {
+            if (!alreadyMap[h.boardId]) alreadyMap[h.boardId] = [];
+            alreadyMap[h.boardId].push(h);
+        });
+
+        bulkAssignContext = {
+            lessonId: lessonId,
+            cardId: cardId,
+            sourceBoardId: found.board.id,
+            selectedIds: {},
+            alreadyAssignedMap: alreadyMap,
+            searchQuery: ''
+        };
+
+        const searchInp = document.getElementById('vlbBulkSearchInput');
+        if (searchInp) searchInp.value = '';
+
+        const subtitle = card.url
+            ? card.url
+            : (isTxt ? (card.textContent || '').slice(0, 70) : ('Набір картинок (' + galCount + ' шт.)'));
+
+        document.getElementById('vlbBulkCardPreview').innerHTML =
+            '<div class="h-14 w-20 rounded-lg bg-gray-900 overflow-hidden flex items-center justify-center shrink-0 ' + fInfo.frameClass + '">' +
+                '<img src="' + (card.image || '') + '" class="h-full w-auto max-w-full object-contain">' +
+            '</div>' +
+            '<div class="min-w-0 flex-1">' +
+                '<div class="flex items-center gap-1.5 flex-wrap">' +
+                    '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold ' + fInfo.badgeClass + '">' + fInfo.badgeText + '</span>' +
+                    '<span class="font-bold text-white text-xs sm:text-sm truncate">' + VLB.escapeHtml(card.title || 'Доданий матеріал') + '</span>' +
+                '</div>' +
+                '<div class="text-[11px] text-indigo-300 font-mono truncate mt-0.5">' + VLB.escapeHtml(subtitle) + '</div>' +
+                '<div class="text-[10px] text-gray-400 mt-0.5">Джерело: ' + VLB.escapeHtml(VLB.getBoardFullTitle(found.board.id) + ' • ' + (found.lesson ? found.lesson.number : '')) + '</div>' +
+            '</div>';
+
+        renderBulkAssignStudentsList();
+        document.getElementById('vlbBulkAssignModal').classList.remove('hidden');
+    }
+
+    function updateBulkAssignConfirmButton() {
+        const btn = document.getElementById('vlbBulkConfirmBtn');
+        const hint = document.getElementById('vlbBulkFooterHint');
+        if (!btn) return;
+
+        const chosenIds = Object.keys(bulkAssignContext.selectedIds);
+        const count = chosenIds.length;
+        let repeatSelectedCount = 0;
+        chosenIds.forEach(function (id) {
+            if ((bulkAssignContext.alreadyAssignedMap[id] || []).length > 0) {
+                repeatSelectedCount++;
+            }
+        });
+
+        btn.disabled = count === 0;
+        btn.textContent = count > 0 ? ('✅ Додати обраним (' + count + ')') : '✅ Оберіть учнів галочками';
+
+        if (hint) {
+            if (repeatSelectedCount > 0) {
+                hint.innerHTML = '<span class="text-amber-300 font-semibold">⚠️ Увага: серед обраних є учні (' + repeatSelectedCount + '), яким цей матеріал уже призначався (додасться повторно).</span>';
+            } else {
+                hint.textContent = 'Матеріал додасться в кінець останнього уроку кожного обраного учня';
+            }
+        }
+    }
+
+    function renderBulkAssignStudentsList() {
+        const listEl = document.getElementById('vlbBulkStudentsList');
+        if (!listEl) return;
+
+        const students = getAllStudentBoardsOrdered();
+        const q = bulkAssignContext.searchQuery || '';
+
+        const filtered = students.filter(function (item) {
+            if (!q) return true;
+            const hay = (item.board.name + ' ' + item.groupLabel).toLowerCase();
+            return hay.indexOf(q) !== -1;
+        });
+
+        if (filtered.length === 0) {
+            listEl.innerHTML =
+                '<div class="text-center py-10 text-gray-400 text-xs space-y-1">' +
+                    '<div class="text-2xl">👥</div>' +
+                    '<div>Учнів не знайдено. Перевірте розділ «👥 УЧНІ» або очистіть пошук.</div>' +
+                '</div>';
+            updateBulkAssignConfirmButton();
+            return;
+        }
+
+        let html = '';
+        filtered.forEach(function (item) {
+            const b = item.board;
+            const isChecked = !!bulkAssignContext.selectedIds[b.id];
+            const isSource = b.id === bulkAssignContext.sourceBoardId;
+            const hits = bulkAssignContext.alreadyAssignedMap[b.id] || [];
+            const alreadyHad = hits.length > 0;
+
+            const lessonsArr = Array.isArray(b.lessons) ? b.lessons : [];
+            const lastLesson = lessonsArr.length > 0 ? lessonsArr[lessonsArr.length - 1] : null;
+            const destLabel = lastLesson
+                ? ('→ в кінець: ' + lastLesson.number + (lastLesson.title ? (' (' + lastLesson.title + ')') : ''))
+                : '→ створить «Урок 1»';
+
+            let rowCls = 'flex items-center justify-between gap-3 p-3 rounded-xl border transition cursor-pointer select-none ';
+            if (isSource) {
+                rowCls += 'bg-indigo-950/45 border-indigo-500/60 hover:bg-indigo-950/65 ';
+            } else if (alreadyHad) {
+                rowCls += 'bg-amber-950/40 border-amber-500/60 hover:bg-amber-950/60 ';
+            } else {
+                rowCls += 'bg-gray-900/90 border-gray-800 hover:border-indigo-500/60 hover:bg-gray-900 ';
+            }
+            if (isChecked) {
+                rowCls += 'ring-2 ring-indigo-400 ';
+            }
+
+            let statusBadges = '';
+            if (isSource) {
+                statusBadges += '<span class="px-2 py-0.5 rounded-md bg-indigo-600/35 border border-indigo-400/60 text-indigo-200 text-[10px] font-extrabold">📍 Поточний учень</span>';
+            }
+            if (alreadyHad) {
+                const uniqueLessons = [];
+                const seenL = {};
+                hits.forEach(function (h) {
+                    const key = h.lessonId + '|' + h.lessonNumber;
+                    if (seenL[key]) return;
+                    seenL[key] = true;
+                    uniqueLessons.push(h.lessonNumber + (h.lessonTitle ? (' • ' + h.lessonTitle) : ''));
+                });
+                const whereTxt = uniqueLessons.slice(0, 3).join(', ') + (uniqueLessons.length > 3 ? '…' : '');
+                statusBadges +=
+                    '<span class="px-2 py-0.5 rounded-md bg-amber-500 text-gray-950 text-[10px] font-extrabold shadow-sm">⚠️ Вже була</span>' +
+                    '<span class="text-[11px] text-amber-200 font-medium truncate max-w-[260px]" title="' + VLB.escapeHtml(uniqueLessons.join(' | ')) + '">' + VLB.escapeHtml(whereTxt) + '</span>';
+            } else {
+                statusBadges += '<span class="px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold">✨ Ще не було</span>';
+            }
+
+            html +=
+                '<label data-bulk-row="1" class="' + rowCls + '">' +
+                    '<div class="flex items-start gap-3 min-w-0 flex-1">' +
+                        '<input type="checkbox" data-bulk-student-id="' + b.id + '" ' + (isChecked ? 'checked' : '') + ' ' +
+                            'class="w-4.5 h-4.5 mt-0.5 accent-indigo-500 rounded cursor-pointer shrink-0" style="width:18px;height:18px;">' +
+                        '<div class="min-w-0 flex-1 space-y-1">' +
+                            '<div class="flex items-center gap-2 flex-wrap">' +
+                                '<span class="font-extrabold text-xs sm:text-sm text-white">👤 ' + VLB.escapeHtml(b.name) + '</span>' +
+                                (item.groupLabel ? '<span class="text-[10px] text-gray-400 bg-gray-950 px-1.5 py-0.5 rounded border border-gray-800">' + VLB.escapeHtml(item.groupLabel) + '</span>' : '') +
+                                statusBadges +
+                            '</div>' +
+                            '<div class="text-[11px] text-gray-400 truncate">' + VLB.escapeHtml(destLabel) + '</div>' +
+                        '</div>' +
+                    '</div>' +
+                '</label>';
+        });
+
+        listEl.innerHTML = html;
+        updateBulkAssignConfirmButton();
+    }
+
+    function executeBulkAssignToStudents() {
+        const chosenIds = Object.keys(bulkAssignContext.selectedIds);
+        if (chosenIds.length === 0) return;
+
+        const found = VLB.findLessonAndCard(bulkAssignContext.lessonId, bulkAssignContext.cardId);
+        if (!found || !found.card) return;
+        const srcCard = found.card;
+        const isTxt = isTextTaskCard(srcCard);
+        const sharedMediaId = srcCard.mediaId || srcCard.id;
+        const galCount = VLB.getCardGalleryCount(srcCard) || 1;
+        const today = new Date().toLocaleDateString('uk-UA');
+
+        const addedNames = [];
+
+        chosenIds.forEach(function (boardId, idx) {
+            const targetBoard = VLB.getBoardById(boardId);
+            if (!targetBoard) return;
+
+            if (!Array.isArray(targetBoard.lessons)) targetBoard.lessons = [];
+            let lastLesson = targetBoard.lessons.length > 0
+                ? targetBoard.lessons[targetBoard.lessons.length - 1]
+                : null;
+
+            if (!lastLesson) {
+                lastLesson = {
+                    id: 'l_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
+                    number: 'Урок 1',
+                    title: today,
+                    date: '',
+                    cards: []
+                };
+                targetBoard.lessons.push(lastLesson);
+            }
+
+            if (!Array.isArray(lastLesson.cards)) lastLesson.cards = [];
+
+            const newCard = {
+                id: 'c_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+                title: srcCard.title || '',
+                url: srcCard.url || '',
+                badge: isTxt ? 'text' : (srcCard.badge || 'auto'),
+                image: srcCard.image || '',
+                mediaId: sharedMediaId,
+                galleryCount: galCount,
+                thumbReady: true
+            };
+
+            if (isTxt) {
+                newCard.textContent = srcCard.textContent || '';
+                newCard.textBg = srcCard.textBg || 'amber';
+            }
+
+            // Додаємо строго в кінець останнього уроку
+            lastLesson.cards.push(newCard);
+            addedNames.push(targetBoard.name);
+        });
+
+        document.getElementById('vlbBulkAssignModal').classList.add('hidden');
+        VLB.saveState();
+        VLB.renderApp();
+
+        const previewNames = addedNames.slice(0, 4).join(', ') + (addedNames.length > 4 ? ' та ін.' : '');
+        VLB.showToast('Додано в кінець останнього уроку для ' + addedNames.length + ' уч. (' + previewNames + ')!', 'emerald');
+    }
+
+    /* ------------------------------------------------------------------------
+       5. ІНТЕРАКТИВНИЙ КАЛЕНДАР + ПОТУЖНИЙ МІНІ-КАЛЕНДАР НА МІСЯЦЬ У РЯДКУ УРОКУ
        ------------------------------------------------------------------------ */
     const UK_MONTHS = [
         'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
@@ -654,7 +1067,6 @@
     function parseDateFromLessonTitle(str) {
         if (!str) return null;
         const s = String(str);
-        // Повна дата ДД.ММ.РРРР
         let m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
         if (m) {
             const d = parseInt(m[1], 10);
@@ -664,7 +1076,6 @@
                 return { day: d, month: mo, year: y, rawMatch: m[0] };
             }
         }
-        // Коротка дата ДД.ММ
         m = s.match(/(?:^|\s)(\d{1,2})\.(\d{1,2})(?!\.\d)(?=\s|$)/);
         if (m) {
             const d = parseInt(m[1], 10);
@@ -889,7 +1300,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       5. ТЕКСТОВІ ЗАВДАННЯ (📝 ТЕКСТ) + ВІКНО ПЕРЕГЛЯДУ ТА 2-Й МОНІТОР
+       6. ТЕКСТОВІ ЗАВДАННЯ (📝 ТЕКСТ) + ВІКНО ПЕРЕГЛЯДУ ТА 2-Й МОНІТОР
        ------------------------------------------------------------------------ */
     const TEXT_THEMES = {
         amber: { bg1: '#78350f', bg2: '#b45309', accent: '#fcd34d', name: 'Бурштинова' },
@@ -1149,7 +1560,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       6. ВІЛЬНЕ ПЕРЕТЯГУВАННЯ КАРТИНКИ ПРИ НАБЛИЖЕННІ (PAN & ZOOM У LIGHTBOX)
+       7. ВІЛЬНЕ ПЕРЕТЯГУВАННЯ КАРТИНКИ ПРИ НАБЛИЖЕННІ (PAN & ZOOM У LIGHTBOX)
        ------------------------------------------------------------------------ */
     let lbPanX = 0;
     let lbPanY = 0;
@@ -1317,15 +1728,41 @@
     }
 
     /* ------------------------------------------------------------------------
-       7. РОЗУМНЕ ПОРІВНЯННЯ ІГОР ТА МОДЕРНІЗАЦІЯ МОДАЛКИ "ДОДАТИ ЗАВДАННЯ"
+       8. РОЗУМНЕ ПОРІВНЯННЯ ІГОР ТА МОДЕРНІЗАЦІЯ МОДАЛКИ "ДОДАТИ ЗАВДАННЯ"
        ------------------------------------------------------------------------ */
     function normalizeUrlKey(rawUrl) {
-        let u = VLB.cleanPathQuotes(rawUrl || '').toLowerCase();
+        let u = VLB.cleanPathQuotes(rawUrl || '')
+            .replace(/[\u200B-\u200D\uFEFF]/g, '')
+            .trim();
         if (!u) return '';
-        u = u.replace(/\/+$/, '');
-        if (u.length > 3 && u.charAt(1) === ':' && (u.charAt(2) === BS || u.charAt(2) === '/')) {
-            return 'local_rel:' + u.slice(2).replace(/\//g, BS);
+
+        for (let i = 0; i < 2; i++) {
+            try {
+                const dec = decodeURIComponent(u);
+                if (dec === u) break;
+                u = dec;
+            } catch (e) {
+                break;
+            }
         }
+
+        u = u.toLowerCase().trim();
+
+        if (u.indexOf('file://') === 0) {
+            u = u.replace(/^file:\/*/, '');
+        }
+        if (u.length > 3 && u.charAt(1) === ':' && (u.charAt(2) === BS || u.charAt(2) === '/')) {
+            return 'local_rel:' + u.slice(2).replace(/\//g, BS).replace(/[\\]+/g, BS).replace(/[\\]+$/, '');
+        }
+
+        const wwMatch = u.match(/wordwall\.net\/(?:[a-z]{2}\/)?(?:resource|play)\/(\d+)/);
+        if (wwMatch) {
+            return 'wordwall:' + wwMatch[1];
+        }
+
+        u = u.replace(/^https?:\/\//, '').replace(/^www\./, '');
+        u = u.replace(/\/index\.html?([?#]|$)/, '$1');
+        u = u.replace(/[\\/]+$/, '');
         return 'url:' + u;
     }
 
@@ -1344,22 +1781,29 @@
             sigs.push('text:' + String(card.textContent).trim().slice(0, 80).toLowerCase());
         }
 
-        if (sigs.length === 0 && card.image && card.image.length > 120) {
-            sigs.push('img:' + card.image.length + ':' + card.image.slice(-80));
+        if (!urlKey) {
+            const mKey = card.mediaId || card.id;
+            if (mKey) sigs.push('media:' + mKey);
+            if (card.image && card.image.length > 120) {
+                sigs.push('img:' + card.image.length + ':' + card.image.slice(-80));
+            }
         }
         return sigs;
     }
 
     function doCardsMatch(cardA, cardB) {
-        const sigsA = getCardMatchSignatures(cardA);
-        const sigsB = getCardMatchSignatures(cardB);
-        if (sigsA.length === 0 || sigsB.length === 0) return false;
-
+        if (!cardA || !cardB) return false;
         const urlA = normalizeUrlKey(cardA.url);
         const urlB = normalizeUrlKey(cardB.url);
         if (urlA && urlB) {
             return urlA === urlB;
         }
+        if ((urlA && !urlB) || (!urlA && urlB)) {
+            return false;
+        }
+        const sigsA = getCardMatchSignatures(cardA);
+        const sigsB = getCardMatchSignatures(cardB);
+        if (sigsA.length === 0 || sigsB.length === 0) return false;
         for (let i = 0; i < sigsA.length; i++) {
             if (sigsB.indexOf(sigsA[i]) !== -1) return true;
         }
@@ -1920,7 +2364,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       8. ПРИКРАШАННЯ КАРТОК У РЯДКАХ УРОКІВ + КНОПКА ⏭️ + ШВИДКІ КНОПКИ + КАЛЕНДАР
+       9. ПРИКРАШАННЯ КАРТОК У РЯДКАХ УРОКІВ + КНОПКИ ⏭️, 📤, 👥 + ШВИДКІ КНОПКИ
        ------------------------------------------------------------------------ */
     function decorateRenderedCardsAndRows() {
         const state = VLB.getState();
@@ -1960,17 +2404,66 @@
             addBtn.parentNode.appendChild(quickWrap);
         });
 
-        // 4) Декорування кожної картки (рамка тексту, кнопка ⏭️, кнопка 👥, бейджі повторів)
+        // 4) Декорування кожної картки (рамка тексту, компактний перенос кнопок, ⏭️, 📤, 👥, бейджі)
         const cards = document.querySelectorAll('#lessonsContainer .card-thumb-box[data-card-id]');
         cards.forEach(function (cardEl) {
-            if (cardEl.dataset.historyDecorated === '1') return;
-            cardEl.dataset.historyDecorated = '1';
-
             const lessonId = cardEl.dataset.lessonId;
             const cardId = cardEl.dataset.cardId;
             const found = VLB.findLessonAndCard(lessonId, cardId);
             if (!found || !found.card) return;
             const card = found.card;
+
+            const actionBar = cardEl.querySelector('div.absolute.top-1.right-1');
+            if (actionBar) {
+                actionBar.classList.add('vlb-card-actionbar');
+
+                // Кнопка історії (👥)
+                if (!actionBar.querySelector('[data-addon-action="open-card-history"]')) {
+                    const histBtn = document.createElement('button');
+                    histBtn.type = 'button';
+                    histBtn.dataset.addonAction = 'open-card-history';
+                    histBtn.dataset.lessonId = lessonId;
+                    histBtn.dataset.cardId = cardId;
+                    histBtn.title = 'Подивитися, кому з учнів і коли вже давали це завдання';
+                    histBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs cursor-pointer';
+                    histBtn.textContent = '👥';
+                    actionBar.insertBefore(histBtn, actionBar.firstChild);
+                }
+
+                // Кнопка масового додавання учням (📤)
+                if (!actionBar.querySelector('[data-addon-action="open-bulk-assign"]')) {
+                    const bulkBtn = document.createElement('button');
+                    bulkBtn.type = 'button';
+                    bulkBtn.dataset.addonAction = 'open-bulk-assign';
+                    bulkBtn.dataset.lessonId = lessonId;
+                    bulkBtn.dataset.cardId = cardId;
+                    bulkBtn.title = 'Масово додати іншим учням галочками в кінець останнього уроку (або правий клік по картці)';
+                    bulkBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-amber-300 hover:bg-indigo-600 hover:text-white text-xs cursor-pointer';
+                    bulkBtn.textContent = '📤';
+                    actionBar.insertBefore(bulkBtn, actionBar.firstChild);
+                }
+
+                // Кнопка перенесення в наступний урок (⏭️) — для ВСІХ карток (сайт, ПК, PDF, картинки, текст)
+                if (!actionBar.querySelector('[data-addon-action="move-to-next-lesson"]')) {
+                    const nextBtn = document.createElement('button');
+                    nextBtn.type = 'button';
+                    nextBtn.dataset.addonAction = 'move-to-next-lesson';
+                    nextBtn.dataset.lessonId = lessonId;
+                    nextBtn.dataset.cardId = cardId;
+                    nextBtn.title = 'Перенести в наступний урок у кінець списку (якщо наступного немає — створить автоматично)';
+                    nextBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-sky-300 hover:bg-sky-600 hover:text-white text-xs cursor-pointer';
+                    nextBtn.textContent = '⏭️';
+                    actionBar.insertBefore(nextBtn, actionBar.firstChild);
+                }
+            }
+
+            if (cardEl.dataset.historyDecorated === '1') return;
+            cardEl.dataset.historyDecorated = '1';
+
+            // Додаємо підказку про правий клік у tooltip картки
+            if (cardEl.title && cardEl.title.indexOf('Правий клік') === -1) {
+                cardEl.title += '\nПравий клік — масово додати іншим учням (галочками)';
+            }
 
             if (isTextTaskCard(card)) {
                 cardEl.classList.remove('frame-web', 'frame-local', 'frame-pdf', 'frame-gallery');
@@ -1983,29 +2476,6 @@
             }
 
             const occ = findCardOccurrencesEverywhere(card, null);
-            const actionBar = cardEl.querySelector('div.absolute.top-1.right-1');
-            if (actionBar) {
-                const histBtn = document.createElement('button');
-                histBtn.type = 'button';
-                histBtn.dataset.addonAction = 'open-card-history';
-                histBtn.dataset.lessonId = lessonId;
-                histBtn.dataset.cardId = cardId;
-                histBtn.title = 'Подивитися, кому з учнів і коли вже давали це завдання';
-                histBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs cursor-pointer';
-                histBtn.textContent = '👥';
-                actionBar.insertBefore(histBtn, actionBar.firstChild);
-
-                // Кнопка швидкого перенесення в наступний урок (у кінець списку)
-                const nextBtn = document.createElement('button');
-                nextBtn.type = 'button';
-                nextBtn.dataset.addonAction = 'move-to-next-lesson';
-                nextBtn.dataset.lessonId = lessonId;
-                nextBtn.dataset.cardId = cardId;
-                nextBtn.title = 'Перенести в наступний урок у кінець списку (якщо наступного немає — створить автоматично)';
-                nextBtn.className = 'w-6 h-6 rounded flex items-center justify-center text-sky-300 hover:bg-sky-600 hover:text-white text-xs cursor-pointer';
-                nextBtn.textContent = '⏭️';
-                actionBar.insertBefore(nextBtn, actionBar.firstChild);
-            }
 
             if (!inStudBoard && occ.studentHits.length > 0) {
                 const uniqueStudents = {};
@@ -2038,7 +2508,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       9. ПЕРЕХІД ДО УРОКУ, ІСТОРІЯ ГРИ (👥) ТА МАПА КАРТИНОК (🖼️)
+       10. ПЕРЕХІД ДО УРОКУ, ІСТОРІЯ ГРИ (👥) ТА МАПА КАРТИНОК (🖼️)
        ------------------------------------------------------------------------ */
     function jumpToBoardLessonCard(boardId, lessonId, cardId) {
         const state = VLB.getState();
@@ -2303,18 +2773,24 @@
 
         const body = document.getElementById('guhModalBody');
         let html =
-            '<div class="flex items-center justify-between gap-3 bg-gray-900 border border-gray-800 rounded-xl p-3">' +
-                '<div class="flex items-center gap-3 min-w-0">' +
+            '<div class="flex items-center justify-between gap-3 bg-gray-900 border border-gray-800 rounded-xl p-3 flex-wrap">' +
+                '<div class="flex items-center gap-3 min-w-0 flex-1">' +
                     '<img src="' + (card.image || '') + '" class="h-14 w-20 object-contain rounded-lg bg-gray-950 border border-gray-800 shrink-0">' +
                     '<div class="min-w-0">' +
                         '<div class="font-bold text-white text-sm truncate">' + VLB.escapeHtml(card.title || 'Завдання / Гра') + '</div>' +
                         '<div class="text-xs text-indigo-300 font-mono truncate mt-0.5">' + VLB.escapeHtml(card.url || (card.textContent ? card.textContent.slice(0, 60) : 'Набір картинок')) + '</div>' +
                     '</div>' +
                 '</div>' +
-                '<button type="button" data-dup-lesson="' + lessonId + '" data-dup-card="' + cardId + '" ' +
-                    'class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shrink-0 cursor-pointer shadow">' +
-                    '📋 Призначити учню' +
-                '</button>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                    '<button type="button" data-addon-action="open-bulk-from-hist" data-lesson-id="' + lessonId + '" data-card-id="' + cardId + '" ' +
+                        'class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-950 text-xs font-extrabold cursor-pointer shadow">' +
+                        '📤 Масово учням' +
+                    '</button>' +
+                    '<button type="button" data-dup-lesson="' + lessonId + '" data-dup-card="' + cardId + '" ' +
+                        'class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer shadow">' +
+                        '📋 В урок' +
+                    '</button>' +
+                '</div>' +
             '</div>';
 
         if (currentBoard && isStudentBoard(currentBoard.id)) {
@@ -2491,7 +2967,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       10. МАПА КАРТИНОК (🖼️ ВСЯ ГІЛКА В КАРТИНКАХ)
+       11. МАПА КАРТИНОК (🖼️ ВСЯ ГІЛКА В КАРТИНКАХ)
        ------------------------------------------------------------------------ */
     function extractLessonOrderNum(lesson, fallbackIndex) {
         const str = String(lesson && lesson.number ? lesson.number : '');
@@ -2572,10 +3048,12 @@
 
         const thumb = document.createElement('div');
         thumb.draggable = true;
+        thumb.dataset.lessonId = lesson.id;
+        thumb.dataset.cardId = card.id;
         thumb.className = 'card-thumb-box relative rounded-xl bg-gray-950 overflow-hidden cursor-pointer select-none group/mapcard flex items-center justify-center ' + fInfo.frameClass;
         thumb.title = (card.title ? card.title + '\n' : '') +
             'Піддошка: ' + fullPathTitle + ' • ' + lesson.number +
-            '\n1 клік — відкрити цей урок в окремому вікні • Подвійний клік — збільшити';
+            '\n1 клік — відкрити цей урок в окремому вікні • Подвійний клік — збільшити • Правий клік — масово додати учням';
 
         thumb.addEventListener('dragstart', function (ev) {
             ev.stopPropagation();
@@ -2633,7 +3111,8 @@
             '<span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold ' + fInfo.badgeClass + ' shadow pointer-events-none">' +
                 fInfo.badgeText +
             '</span>' +
-            '<div class="absolute top-1 right-1 flex items-center gap-0.5 bg-gray-950/95 border border-gray-700 rounded-lg p-0.5 opacity-0 group-hover/mapcard:opacity-100 transition-opacity z-20">' +
+            '<div class="vlb-card-actionbar absolute top-1 right-1 flex items-center gap-0.5 bg-gray-950/95 border border-gray-700 rounded-lg p-0.5 opacity-0 group-hover/mapcard:opacity-100 transition-opacity z-20">' +
+                '<button type="button" data-addon-action="open-bulk-assign" data-lesson-id="' + lesson.id + '" data-card-id="' + card.id + '" title="Масово додати учням галочками" class="w-6 h-6 rounded flex items-center justify-center text-amber-300 hover:bg-indigo-600 hover:text-white text-xs cursor-pointer">📤</button>' +
                 '<button type="button" data-addon-action="open-card-history" data-lesson-id="' + lesson.id + '" data-card-id="' + card.id + '" title="Кому з учнів вже давали цю гру" class="w-6 h-6 rounded flex items-center justify-center text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs cursor-pointer">👥</button>' +
                 '<button type="button" data-addon-action="map-zoom-card" data-lesson-id="' + lesson.id + '" data-card-id="' + card.id + '" title="Збільшити" class="w-6 h-6 rounded flex items-center justify-center text-amber-300 hover:bg-amber-500 hover:text-gray-950 text-xs cursor-pointer">🔍</button>' +
                 '<button type="button" data-addon-action="map-dup-card" data-lesson-id="' + lesson.id + '" data-card-id="' + card.id + '" title="Скопіювати учню в урок" class="w-6 h-6 rounded flex items-center justify-center text-indigo-300 hover:bg-indigo-600 hover:text-white text-xs cursor-pointer">📋</button>' +
@@ -2737,8 +3216,17 @@
     }
 
     /* ------------------------------------------------------------------------
-       11. ГЛОБАЛЬНЕ ПЕРЕХОПЛЕННЯ КЛІКІВ
+       12. ГЛОБАЛЬНЕ ПЕРЕХОПЛЕННЯ КЛІКІВ ТА ПРАВОГО КЛІКУ (ПКМ) ПО КАРТЦІ
        ------------------------------------------------------------------------ */
+    document.addEventListener('contextmenu', function (e) {
+        if (e.shiftKey) return; // Shift + ПКМ залишає стандартне меню браузера
+        const cardEl = e.target.closest('.card-thumb-box[data-card-id][data-lesson-id]');
+        if (!cardEl) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openBulkAssignModal(cardEl.dataset.lessonId, cardEl.dataset.cardId);
+    });
+
     document.addEventListener('click', function (e) {
         const editCardBtn = e.target.closest('[data-action="edit-card"]');
         if (editCardBtn) {
@@ -2842,6 +3330,11 @@
 
             if (act === 'move-to-next-lesson') {
                 moveCardToNextLesson(lId, cId);
+            } else if (act === 'open-bulk-assign') {
+                openBulkAssignModal(lId, cId);
+            } else if (act === 'open-bulk-from-hist') {
+                document.getElementById('gameUsageHistoryModal').classList.add('hidden');
+                openBulkAssignModal(lId, cId);
             } else if (act === 'quick-open-catalog') {
                 currentEditingTextCardId = null;
                 VLB.openCardModal(lId, null);
@@ -2869,11 +3362,12 @@
     }, true);
 
     /* ------------------------------------------------------------------------
-       12. СПОСТЕРІГАЧІ (MUTATION OBSERVERS) ТА ІНІЦІАЛІЗАЦІЯ
+       13. СПОСТЕРІГАЧІ (MUTATION OBSERVERS) ТА ІНІЦІАЛІЗАЦІЯ
        ------------------------------------------------------------------------ */
     function initAllAddons() {
         injectCustomStyles();
         injectAddonUIElements();
+        ensureBulkAssignModalExists();
         setupHeaderCompactToggle();
         ensureSizePopoverExists();
         setupAntiZoomAndShortcuts();
