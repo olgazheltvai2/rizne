@@ -1,16 +1,18 @@
 /* ============================================================================
-   addons.js — Розширені модулі для Візуальної Дошки Уроків (v6)
+   addons.js — Розширені модулі для Візуальної Дошки Уроків (v6.1)
    Включає:
    1. Приховування панелі інструментів та фільтрів під кнопку "👁️"
-   2. Окреме налаштування розміру "Панелі/кнопок" та "Ігор" + Анти-зум для 2-х екранів
-   3. Кнопка швидкого перенесення картки в наступний урок (⏭️) — для ВСІХ типів карток
-   4. Масове додавання будь-якого матеріалу іншим учням галочками (📤 або правий клік)
+   2. Окреме налаштування розміру "Панелі/папок" та "Ігор" + Анти-зум для 2-х екранів
+      (розумний Ctrl + колесо / Ctrl + / − зумить папки на сторінці папок і ігри в уроках)
+   3. Захист сітки папок (3-4 колонки) і рядків уроків від злипання при зумі браузера
+   4. Кнопка швидкого перенесення картки в наступний урок (⏭️) — для ВСІХ типів карток
+   5. Масове додавання будь-якого матеріалу іншим учням галочками (📤 або правий клік)
       у кінець останнього уроку з підсвіткою тих, у кого гра вже була
-   5. Повноцінний міні-календар на місяць у кожному уроці + інтерактивний календар
-   6. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
-   7. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
-   8. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
-   9. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
+   6. Повноцінний міні-календар на місяць у кожному уроці + інтерактивний календар
+   7. Окремі текстові завдання (📝 Текст) + рідер та вікно для 2-го монітора
+   8. Вільне перетягування (Pan & Zoom) збільшеної картинки у всі боки
+   9. Візуальний каталог-пікер ігор із папок/тем (📚 З бази) без виходу з уроку
+   10. Перевірка "Чи давала гру?", історія призначень (👥) та "🖼️ Мапа картинок"
    ============================================================================ */
 
 (function () {
@@ -46,11 +48,11 @@
         if (savedAuto !== null) calendarAutoSave = savedAuto === '1';
     } catch (e) {}
 
-    // Окремі масштаби: панель/кнопки та висота ігор
+    // Окремі масштаби: панель/папки (55%–175%) та висота ігор (60–240px)
     let uiScale = 1;
     try {
         const savedUi = parseFloat(window.localStorage.getItem(LS_UI_SCALE_KEY));
-        if (!isNaN(savedUi) && savedUi >= 0.65 && savedUi <= 1.5) uiScale = savedUi;
+        if (!isNaN(savedUi) && savedUi >= 0.55 && savedUi <= 1.75) uiScale = savedUi;
     } catch (e) {}
 
     let gamesThumbHeight = (VLB.getState() && VLB.getState().thumbHeight) ? VLB.getState().thumbHeight : 96;
@@ -130,9 +132,37 @@
             '    display: none !important;',
             '}',
             '',
-            '/* Окреме масштабування панелей та кнопок (НЕ впливає на розмір карток ігор) */',
-            'header, footer, #subboardsSection, #lessonsContainer section > div:first-child {',
+            '/* Окреме масштабування панелей та папок (НЕ впливає на розмір карток ігор) */',
+            'header, footer, #lessonsContainer section > div:first-child {',
             '    zoom: var(--vlb-ui-scale, 1);',
+            '}',
+            '#subboardsSection {',
+            '    zoom: var(--vlb-ui-scale, 1);',
+            '    width: auto !important;',
+            '    max-width: calc(1800px / var(--vlb-ui-scale, 1)) !important;',
+            '}',
+            '',
+            '/* ФІКС РОЗТАШУВАННЯ ПАПОК: завжди акуратна багатоколонкова сітка навіть при сильному зумі Chrome */',
+            '#subboardsGrid {',
+            '    display: grid !important;',
+            '    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;',
+            '    gap: 14px !important;',
+            '}',
+            '',
+            '/* ФІКС РЯДКІВ УРОКІВ: не злипаються у мобільний режим на ПК при активному Анти-зумі */',
+            'html.vlb-desktop-layout #lessonsContainer section[data-lesson-id] {',
+            '    flex-direction: row !important;',
+            '    align-items: stretch !important;',
+            '}',
+            'html.vlb-desktop-layout #lessonsContainer section[data-lesson-id] > div:first-child {',
+            '    width: 12rem !important;',
+            '    border-bottom-width: 0 !important;',
+            '    border-right-width: 1px !important;',
+            '    padding-bottom: 0 !important;',
+            '    padding-right: 0.75rem !important;',
+            '}',
+            'html.vlb-desktop-layout header .sm\\:inline {',
+            '    display: inline !important;',
             '}',
             '',
             '/* ФІКС БАГУ: панель кнопок на картці ніколи не обрізається на вузьких картках (ПК, PDF, квадратні ігри) */',
@@ -261,7 +291,7 @@
     }
 
     /* ------------------------------------------------------------------------
-       1. ОКРЕМИЙ РОЗМІР ПАНЕЛІ ТА ІГОР + АНТИ-ЗУМ ДЛЯ 2-Х ЕКРАНІВ
+       1. ОКРЕМИЙ РОЗМІР ПАНЕЛІ/ПАПОК ТА ІГОР + АНТИ-ЗУМ ДЛЯ 2-Х ЕКРАНІВ
        ------------------------------------------------------------------------ */
     function applyCustomGamesHeight(val) {
         const clamped = Math.max(60, Math.min(240, parseInt(val, 10) || 96));
@@ -289,7 +319,7 @@
     }
 
     function applyCustomUiScale(val) {
-        const clamped = Math.max(0.7, Math.min(1.4, Math.round(val * 20) / 20));
+        const clamped = Math.max(0.55, Math.min(1.75, Math.round(val * 20) / 20));
         uiScale = clamped;
         document.documentElement.style.setProperty('--vlb-ui-scale', String(clamped));
 
@@ -301,6 +331,27 @@
         try {
             window.localStorage.setItem(LS_UI_SCALE_KEY, String(clamped));
         } catch (e) {}
+    }
+
+    function shouldZoomFoldersOnPage(eventTarget) {
+        if (topicMapModeActive) return false;
+
+        // Якщо курсор прямо над блоком папок або верхньою панеллю — масштабуємо папки/панель
+        if (eventTarget && typeof eventTarget.closest === 'function') {
+            if (eventTarget.closest('#subboardsSection') || eventTarget.closest('header')) {
+                return true;
+            }
+            if (eventTarget.closest('#lessonsContainer')) {
+                const hasLessonsHere = document.querySelectorAll('#lessonsContainer section[data-lesson-id]').length > 0;
+                if (hasLessonsHere) return false;
+            }
+        }
+
+        // Якщо на екрані немає рядків уроків (Головна, Учні, Теми) — масштабуємо папки
+        const subSec = document.getElementById('subboardsSection');
+        const subVisible = subSec && !subSec.classList.contains('hidden');
+        const hasVisibleLessons = document.querySelectorAll('#lessonsContainer section[data-lesson-id]').length > 0;
+        return subVisible && !hasVisibleLessons;
     }
 
     function applyAntiZoomCompensation() {
@@ -326,6 +377,10 @@
             document.documentElement.style.zoom = '';
             currentAntiZoomComp = 1;
         }
+
+        // Захист десктопного макета: навіть якщо Chrome сильно наближений, реальна ширина ПК >= 640px
+        const effectiveWidth = window.innerWidth / (currentAntiZoomComp || 1);
+        document.documentElement.classList.toggle('vlb-desktop-layout', effectiveWidth >= 640);
 
         const statusEl = document.getElementById('vlbAntiZoomStatus');
         if (statusEl) {
@@ -388,7 +443,7 @@
             });
         }
 
-        // Ctrl + / Ctrl - / Ctrl 0 на дошці змінює ЛИШЕ розмір ігор (без впливу на 2-й екран і панель!)
+        // Ctrl + / Ctrl - / Ctrl 0: на сторінці папок зумить папки/панель, в уроках — ігри
         window.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 const bulkM = document.getElementById('vlbBulkAssignModal');
@@ -413,11 +468,11 @@
             e.preventDefault();
             e.stopPropagation();
 
-            if (e.shiftKey) {
+            if (e.shiftKey || shouldZoomFoldersOnPage(null)) {
                 if (isPlus) applyCustomUiScale(uiScale + 0.05);
                 else if (isMinus) applyCustomUiScale(uiScale - 0.05);
                 else applyCustomUiScale(1);
-                VLB.showToast('Панель і кнопки: ' + Math.round(uiScale * 100) + '%', 'info');
+                VLB.showToast('Папки і панель: ' + Math.round(uiScale * 100) + '%', 'info');
             } else {
                 if (isPlus) applyCustomGamesHeight(gamesThumbHeight + 12);
                 else if (isMinus) applyCustomGamesHeight(gamesThumbHeight - 12);
@@ -426,15 +481,20 @@
             }
         }, true);
 
-        // Ctrl + коліщатко миші на дошці також змінює лише розмір ігор
+        // Ctrl + коліщатко миші: над папками зумить папки, над уроками — ігри
         window.addEventListener('wheel', function (e) {
             if (!(e.ctrlKey || e.metaKey)) return;
             const lbModal = document.getElementById('lightboxModal');
             if (lbModal && !lbModal.classList.contains('hidden')) return;
 
             e.preventDefault();
-            const delta = e.deltaY < 0 ? 10 : -10;
-            applyCustomGamesHeight(gamesThumbHeight + delta);
+            if (e.shiftKey || shouldZoomFoldersOnPage(e.target)) {
+                const uiDelta = e.deltaY < 0 ? 0.05 : -0.05;
+                applyCustomUiScale(uiScale + uiDelta);
+            } else {
+                const delta = e.deltaY < 0 ? 10 : -10;
+                applyCustomGamesHeight(gamesThumbHeight + delta);
+            }
         }, { passive: false, capture: true });
     }
 
@@ -452,12 +512,12 @@
 
             '<div class="space-y-1.5 bg-gray-900/70 border border-gray-800 rounded-xl p-3">' +
                 '<div class="flex items-center justify-between">' +
-                    '<span class="font-bold text-indigo-300">🧭 Панель і кнопки</span>' +
-                    '<span id="vlbUiScaleLabel" class="font-mono font-bold text-white bg-gray-950 px-2 py-0.5 rounded border border-gray-700">100%</span>' +
+                    '<span class="font-bold text-indigo-300">📁 Папки учнів і панель</span>' +
+                    '<span id="vlbUiScaleLabel" class="font-mono font-bold text-white bg-gray-950 px-2 py-0.5 rounded border border-gray-700">' + Math.round(uiScale * 100) + '%</span>' +
                 '</div>' +
                 '<div class="flex items-center gap-2">' +
                     '<button type="button" id="vlbUiMinusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-indigo-600 text-white font-bold cursor-pointer">−</button>' +
-                    '<input id="vlbUiScaleSlider" type="range" min="70" max="140" step="5" value="' + Math.round(uiScale * 100) + '" class="flex-1 accent-indigo-500 cursor-pointer h-1.5 bg-gray-700 rounded-lg">' +
+                    '<input id="vlbUiScaleSlider" type="range" min="55" max="175" step="5" value="' + Math.round(uiScale * 100) + '" class="flex-1 accent-indigo-500 cursor-pointer h-1.5 bg-gray-700 rounded-lg">' +
                     '<button type="button" id="vlbUiPlusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-indigo-600 text-white font-bold cursor-pointer">+</button>' +
                     '<button type="button" id="vlbUiResetBtn" title="Скинути на 100%" class="px-2 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300 cursor-pointer">100%</button>' +
                 '</div>' +
@@ -474,7 +534,7 @@
                     '<button type="button" id="vlbGamesPlusBtn" class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-emerald-600 text-white font-bold cursor-pointer">+</button>' +
                     '<button type="button" id="vlbGamesResetBtn" title="Скинути на 96px" class="px-2 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300 cursor-pointer">96px</button>' +
                 '</div>' +
-                '<div class="text-[10px] text-gray-400">💡 <b>Ctrl + / −</b> на дошці змінює тільки ігри.</div>' +
+                '<div class="text-[10px] text-gray-400">💡 <b>Ctrl + колесо / + / −</b> зумить папки на сторінці папок і картки ігор всередині уроків.</div>' +
             '</div>' +
 
             '<div class="space-y-2 bg-gray-900/70 border border-amber-500/35 rounded-xl p-3">' +
@@ -568,7 +628,7 @@
             const sizeBtn = document.createElement('button');
             sizeBtn.type = 'button';
             sizeBtn.id = 'vlbSizeToggleBtn';
-            sizeBtn.title = 'Окремий розмір панелі/кнопок та ігор + захист від зуму 2-го екрана';
+            sizeBtn.title = 'Окремий розмір папок/панелі та ігор + захист від зуму 2-го екрана';
             sizeBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gray-900 hover:bg-indigo-600 text-gray-200 hover:text-white border border-gray-700 hover:border-indigo-400 text-xs font-bold transition cursor-pointer shadow-sm';
             sizeBtn.innerHTML = '<span>🎛️</span><span class="hidden sm:inline">Розмір</span>';
             sizeBtn.addEventListener('click', function (e) {
@@ -702,7 +762,6 @@
                 const subChildren = VLB.getChildBoards(ch.id);
                 const hasLessons = Array.isArray(ch.lessons) && ch.lessons.length > 0;
 
-                // Якщо це учень (кінцева дошка) або група з власними уроками — показуємо у списку
                 if (subChildren.length === 0 || hasLessons) {
                     result.push({
                         board: ch,
@@ -973,7 +1032,7 @@
                 '<label data-bulk-row="1" class="' + rowCls + '">' +
                     '<div class="flex items-start gap-3 min-w-0 flex-1">' +
                         '<input type="checkbox" data-bulk-student-id="' + b.id + '" ' + (isChecked ? 'checked' : '') + ' ' +
-                            'class="w-4.5 h-4.5 mt-0.5 accent-indigo-500 rounded cursor-pointer shrink-0" style="width:18px;height:18px;">' +
+                            'class="mt-0.5 accent-indigo-500 rounded cursor-pointer shrink-0" style="width:18px;height:18px;">' +
                         '<div class="min-w-0 flex-1 space-y-1">' +
                             '<div class="flex items-center gap-2 flex-wrap">' +
                                 '<span class="font-extrabold text-xs sm:text-sm text-white">👤 ' + VLB.escapeHtml(b.name) + '</span>' +
@@ -2460,7 +2519,6 @@
             if (cardEl.dataset.historyDecorated === '1') return;
             cardEl.dataset.historyDecorated = '1';
 
-            // Додаємо підказку про правий клік у tooltip картки
             if (cardEl.title && cardEl.title.indexOf('Правий клік') === -1) {
                 cardEl.title += '\nПравий клік — масово додати іншим учням (галочками)';
             }
