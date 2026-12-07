@@ -1,0 +1,1600 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Дошка Каті</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b2420;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #game-wrap {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    .hud-bar {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      background: rgba(24, 34, 29, 0.8);
+      border: 2px solid rgba(245, 214, 130, 0.45);
+      border-radius: 999px;
+      padding: 5px 8px;
+      backdrop-filter: blur(6px);
+    }
+    .btn {
+      appearance: none;
+      border: 2px solid transparent;
+      border-radius: 999px;
+      background: #2d4238;
+      color: #f7f0d8;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      line-height: 1.1;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      background: #3b574a;
+      border-color: rgba(255, 226, 138, 0.5);
+    }
+    .btn:active {
+      transform: scale(0.96);
+    }
+    .btn.active {
+      background: #f2b830;
+      color: #1c241e;
+      border-color: #fff0b8;
+    }
+    .btn-next {
+      background: #2f8f6b;
+      color: #ffffff;
+      border-color: #8ee5c2;
+      padding: 7px 15px;
+      letter-spacing: 0.3px;
+    }
+    .btn-next:hover {
+      background: #39aa80;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <div class="hud-bar">
+      <div class="hud-group" id="grade-bar">
+        <button class="btn active" data-grade="1">1</button>
+        <button class="btn" data-grade="2">2</button>
+        <button class="btn" data-grade="3">3</button>
+        <button class="btn" data-grade="4">4</button>
+      </div>
+      <div class="hud-group">
+        <button class="btn" id="lang-btn">УКР</button>
+        <button class="btn" id="replay-btn" title="↻">↻</button>
+        <button class="btn btn-next" id="next-btn">далі</button>
+      </div>
+    </div>
+    <canvas id="scene"></canvas>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d");
+      const gradeButtons = Array.from(document.querySelectorAll("#grade-bar .btn"));
+      const langBtn = document.getElementById("lang-btn");
+      const replayBtn = document.getElementById("replay-btn");
+      const nextBtn = document.getElementById("next-btn");
+
+      // ---------------- AUDIO ENGINE ----------------
+      let audioCtx = null;
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playTone(freq, type = "sine", duration = 0.14, delay = 0, gainVal = 0.14, slideTo = null) {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime + delay;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + duration);
+        }
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      function playChalkTick(index = 0) {
+        const scale = [330, 392, 440, 523.25, 587.33, 659.25, 783.99, 880, 987.77];
+        playTone(scale[index % scale.length], "triangle", 0.11, 0, 0.13, scale[index % scale.length] * 1.06);
+      }
+
+      function playWipeSweep() {
+        ensureAudio();
+        if (!audioCtx) return;
+        const duration = 0.22;
+        const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize) * 0.35;
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(1050, audioCtx.currentTime);
+        filter.Q.setValueAtTime(1.4, audioCtx.currentTime);
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+        noise.start();
+      }
+
+      function playSuccessFanfare() {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, idx) => {
+          playTone(n, "triangle", 0.22, idx * 0.075, 0.16, n * 1.03);
+          playTone(n * 1.5, "sine", 0.16, idx * 0.075 + 0.03, 0.06);
+        });
+      }
+
+      function playGentleBonk() {
+        playTone(250, "sawtooth", 0.16, 0, 0.11, 165);
+        playTone(195, "triangle", 0.18, 0.08, 0.1, 145);
+      }
+
+      function playNextWhoosh() {
+        playTone(280, "sine", 0.16, 0, 0.12, 620);
+      }
+
+      // ---------------- BILINGUAL SYMBOLS ----------------
+      const SYMBOLS = [
+        { id: "sun", shape: "sun", color: "#ffbe2e", accent: "#ff7b1c", uk: "СОНЦЕ", ru: "СОЛНЦЕ" },
+        { id: "star", shape: "star", color: "#ffe45e", accent: "#f09c14", uk: "ЗІРКА", ru: "ЗВЕЗДА" },
+        { id: "hex", shape: "hex", color: "#45d9b6", accent: "#128c75", uk: "КРИСТАЛ", ru: "КРИСТАЛЛ" },
+        { id: "drop", shape: "drop", color: "#4cb5ff", accent: "#1967c4", uk: "КРАПЛЯ", ru: "КАПЛЯ" },
+        { id: "leaf", shape: "leaf", color: "#78e048", accent: "#2c8a22", uk: "ЛИСТОК", ru: "ЛИСТОК" },
+        { id: "heart", shape: "heart", color: "#ff5c8a", accent: "#b81d4e", uk: "СЕРЦЕ", ru: "СЕРДЦЕ" },
+        { id: "bolt", shape: "bolt", color: "#ff9f38", accent: "#c94e08", uk: "ІСКРА", ru: "ИСКРА" },
+        { id: "moon", shape: "moon", color: "#b89cff", accent: "#6242c7", uk: "МІСЯЦЬ", ru: "МЕСЯЦ" },
+        { id: "gear", shape: "gear", color: "#68e3e8", accent: "#187f8c", uk: "КОЛЕСО", ru: "КОЛЕСО" },
+        { id: "bell", shape: "bell", color: "#ffd166", accent: "#b57410", uk: "ДЗВІНОК", ru: "ЗВОНОК" },
+        { id: "diamond", shape: "diamond", color: "#f472b6", accent: "#9d174d", uk: "РОМБ", ru: "РОМБ" }
+      ];
+
+      // ---------------- GAME STATE ----------------
+      let lang = "uk";
+      let grade = 1;
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let phase = "memorize"; // "memorize" | "wiped" | "hint" | "solved"
+      let phaseTimer = 0;
+      let memorizeDuration = 5.0;
+      let hintTimer = 0;
+      let solvedTimer = 0;
+      let completedCount = 0;
+
+      let targetSequence = [];
+      let playerSequence = [];
+      let choicePool = [];
+
+      let wipeProgress = 0;
+      let monitorNormX = 0.94;
+      let katyaHappyTimer = 0;
+      let katyaWriteTimer = 0;
+      let katyaWorriedTimer = 0;
+      let chalkParticles = [];
+      let confettiParticles = [];
+      let boardShake = 0;
+
+      // Layout metrics
+      function getMetrics() {
+        const floorY = height * 0.65;
+        const deskY = height * 0.74;
+        const boardW = Math.min(width * 0.64, 880);
+        const boardH = Math.min(height * 0.41, 315);
+        const boardX = Math.max(width * 0.25, (width - boardW) * 0.58);
+        const boardY = Math.max(66, height * 0.095);
+        return { floorY, deskY, boardX, boardY, boardW, boardH };
+      }
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        layoutChoices();
+      }
+
+      function shuffle(arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      function generateRound(keepPhaseMemorize = true) {
+        const countsByGrade = { 1: [3, 4], 2: [4, 5], 3: [5, 6, 7], 4: [7, 8, 9] };
+        const durationsByGrade = { 1: 5.2, 2: 4.3, 3: 3.9, 4: 3.4 };
+        const distractorsByGrade = { 1: 0, 2: 1, 3: 1, 4: 2 };
+
+        const range = countsByGrade[grade];
+        const seqLen = range[Math.floor(Math.random() * range.length)];
+        memorizeDuration = durationsByGrade[grade];
+
+        const pool = shuffle(SYMBOLS);
+        const chosen = pool.slice(0, seqLen);
+
+        const reverseMode =
+          (grade === 3 && completedCount % 2 === 1) ||
+          (grade === 4 && completedCount % 3 === 1);
+        targetSequence = reverseMode ? chosen.slice().reverse() : chosen;
+        playerSequence = [];
+
+        const distCount = Math.min(distractorsByGrade[grade], pool.length - seqLen);
+        const extraDistractors = pool.slice(seqLen, seqLen + distCount).map((tok) => ({
+          token: tok,
+          isDistractor: true
+        }));
+
+        const uniqueTargetTokens = chosen.map((tok) => ({
+          token: tok,
+          isDistractor: false
+        }));
+
+        choicePool = shuffle(uniqueTargetTokens.concat(extraDistractors)).map((item) => ({
+          token: item.token,
+          isDistractor: item.isDistractor,
+          x: 0,
+          y: 0,
+          w: 88,
+          h: 88,
+          shake: 0,
+          pulse: 0
+        }));
+
+        phase = keepPhaseMemorize ? "memorize" : "wiped";
+        phaseTimer = 0;
+        hintTimer = 0;
+        solvedTimer = 0;
+        wipeProgress = keepPhaseMemorize ? 0 : 1;
+        monitorNormX = keepPhaseMemorize ? 0.94 : 0.08;
+        layoutChoices();
+      }
+
+      function layoutChoices() {
+        if (!choicePool.length) return;
+        const { deskY } = getMetrics();
+        const leftBound = Math.max(255, width * 0.255);
+        const rightPad = Math.max(22, width * 0.03);
+        const usableW = Math.max(260, width - leftBound - rightPad);
+        const deskH = height - deskY;
+        const count = choicePool.length;
+
+        const twoRows = count > 6 && usableW / count < 82;
+        if (!twoRows) {
+          const gap = Math.max(8, Math.min(18, usableW * 0.02));
+          const tileW = Math.min(104, Math.max(58, (usableW - gap * (count - 1)) / count));
+          const tileH = Math.min(deskH - 26, Math.max(62, tileW * 0.94));
+          const totalW = count * tileW + (count - 1) * gap;
+          const startX = leftBound + (usableW - totalW) * 0.5;
+          const tileY = deskY + (deskH - tileH) * 0.52;
+
+          choicePool.forEach((item, idx) => {
+            item.w = tileW;
+            item.h = tileH;
+            item.x = startX + idx * (tileW + gap);
+            item.y = tileY;
+          });
+        } else {
+          const topCount = Math.ceil(count / 2);
+          const botCount = count - topCount;
+          const gap = 10;
+          const tileH = Math.min(76, Math.max(50, (deskH - 26 - gap) * 0.5));
+          const tileW = Math.min(92, Math.max(58, (usableW - gap * (topCount - 1)) / topCount));
+          const startY = deskY + (deskH - (tileH * 2 + gap)) * 0.52;
+
+          choicePool.forEach((item, idx) => {
+            const isTop = idx < topCount;
+            const rowCount = isTop ? topCount : botCount;
+            const col = isTop ? idx : idx - topCount;
+            const rowW = rowCount * tileW + (rowCount - 1) * gap;
+            const startX = leftBound + (usableW - rowW) * 0.5;
+            item.w = tileW;
+            item.h = tileH;
+            item.x = startX + col * (tileW + gap);
+            item.y = isTop ? startY : startY + tileH + gap;
+          });
+        }
+      }
+
+      // ---------------- DRAWING HELPERS ----------------
+      function roundRectPath(x, y, w, h, r) {
+        const rad = Math.min(r, w * 0.5, h * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+      }
+
+      function drawSymbolGlyph(tok, cx, cy, size, alpha = 1) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(cx, cy);
+        const r = size * 0.31;
+
+        ctx.fillStyle = tok.color;
+        ctx.strokeStyle = tok.accent;
+        ctx.lineWidth = Math.max(2, size * 0.045);
+
+        if (tok.shape === "sun") {
+          for (let i = 0; i < 8; i++) {
+            const ang = (i * Math.PI) / 4;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * r * 0.95, Math.sin(ang) * r * 0.95);
+            ctx.lineTo(Math.cos(ang) * r * 1.38, Math.sin(ang) * r * 1.38);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "star") {
+          ctx.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const rad = i % 2 === 0 ? r * 1.25 : r * 0.55;
+            const ang = (i * Math.PI) / 5 - Math.PI / 2;
+            const px = Math.cos(ang) * rad;
+            const py = Math.sin(ang) * rad;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "hex") {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3;
+            const px = Math.cos(ang) * r * 1.15;
+            const py = Math.sin(ang) * r * 1.15;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "drop") {
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.25);
+          ctx.bezierCurveTo(r * 1.05, -r * 0.1, r * 1.0, r * 1.1, 0, r * 1.15);
+          ctx.bezierCurveTo(-r * 1.0, r * 1.1, -r * 1.05, -r * 0.1, 0, -r * 1.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "leaf") {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 1.2, r * 0.68, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.9, r * 0.35);
+          ctx.lineTo(r * 0.95, -r * 0.35);
+          ctx.stroke();
+        } else if (tok.shape === "heart") {
+          ctx.beginPath();
+          ctx.moveTo(0, r * 1.05);
+          ctx.bezierCurveTo(-r * 1.4, r * 0.15, -r * 1.1, -r * 1.0, 0, -r * 0.35);
+          ctx.bezierCurveTo(r * 1.1, -r * 1.0, r * 1.4, r * 0.15, 0, r * 1.05);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "bolt") {
+          ctx.beginPath();
+          ctx.moveTo(r * 0.25, -r * 1.25);
+          ctx.lineTo(-r * 0.75, r * 0.05);
+          ctx.lineTo(r * 0.05, r * 0.05);
+          ctx.lineTo(-r * 0.25, r * 1.25);
+          ctx.lineTo(r * 0.75, -r * 0.05);
+          ctx.lineTo(-r * 0.05, -r * 0.05);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "moon") {
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.08, 0.35, Math.PI * 1.65);
+          ctx.arc(r * 0.45, -r * 0.1, r * 0.85, Math.PI * 1.55, 0.45, true);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (tok.shape === "gear") {
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#20332b";
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tok.shape === "bell") {
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.15);
+          ctx.bezierCurveTo(r * 0.85, -r * 1.05, r * 0.9, r * 0.35, r * 1.12, r * 0.78);
+          ctx.lineTo(-r * 1.12, r * 0.78);
+          ctx.bezierCurveTo(-r * 0.9, r * 0.35, -r * 0.85, -r * 1.05, 0, -r * 1.15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, r * 0.95, r * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tok.shape === "diamond") {
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.25);
+          ctx.lineTo(r * 0.95, 0);
+          ctx.lineTo(0, r * 1.25);
+          ctx.lineTo(-r * 0.95, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        const labelText = lang === "uk" ? tok.uk : tok.ru;
+        ctx.fillStyle = "#fff9e6";
+        ctx.font = `700 ${Math.max(9, Math.round(size * 0.135))}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(labelText, 0, r * 1.62);
+
+        ctx.restore();
+      }
+
+      // ---------------- REALISTIC CLASSROOM ROOM ----------------
+      function drawClassroomRoom(t) {
+        const { floorY, deskY, boardX, boardY, boardW, boardH } = getMetrics();
+
+        // 1. Classroom wall (warm sunlit sage-ochre tone with subtle vertical paneling)
+        const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+        wallGrad.addColorStop(0, "#31534d");
+        wallGrad.addColorStop(0.6, "#27433e");
+        wallGrad.addColorStop(1, "#1e3531");
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 0, width, floorY);
+
+        // Wainscoting (lower wooden wall panel for realism & depth)
+        const wainscotY = floorY - Math.min(96, height * 0.13);
+        const woodWallGrad = ctx.createLinearGradient(0, wainscotY, 0, floorY);
+        woodWallGrad.addColorStop(0, "#5e3d28");
+        woodWallGrad.addColorStop(1, "#442a1a");
+        ctx.fillStyle = woodWallGrad;
+        ctx.fillRect(0, wainscotY, width, floorY - wainscotY);
+
+        ctx.fillStyle = "#7a5136";
+        ctx.fillRect(0, wainscotY, width, 6);
+
+        ctx.strokeStyle = "rgba(30, 16, 8, 0.25)";
+        ctx.lineWidth = 2;
+        for (let x = 0; x < width; x += 54) {
+          ctx.beginPath();
+          ctx.moveTo(x, wainscotY + 6);
+          ctx.lineTo(x, floorY);
+          ctx.stroke();
+        }
+
+        // Baseboard skirting
+        ctx.fillStyle = "#331e12";
+        ctx.fillRect(0, floorY - 10, width, 10);
+
+        // 2. Classroom Wooden Parquet Floor (grounds the standing student!)
+        const floorGrad = ctx.createLinearGradient(0, floorY, 0, deskY);
+        floorGrad.addColorStop(0, "#8f613b");
+        floorGrad.addColorStop(0.5, "#a67347");
+        floorGrad.addColorStop(1, "#7d5230");
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, floorY, width, deskY - floorY + 6);
+
+        // Perspective floorboards
+        ctx.strokeStyle = "rgba(58, 32, 14, 0.28)";
+        ctx.lineWidth = 1.5;
+        for (let y = floorY + 14; y < deskY; y += 18) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+        const centerX = width * 0.5;
+        for (let i = -8; i <= 8; i++) {
+          ctx.beginPath();
+          ctx.moveTo(centerX + i * 95, floorY);
+          ctx.lineTo(centerX + i * 145, deskY);
+          ctx.stroke();
+        }
+
+        // 3. Sunny Classroom Window on left wall
+        const winW = Math.min(165, width * 0.16);
+        const winH = Math.min(210, height * 0.29);
+        const winX = Math.max(22, width * 0.032);
+        const winY = Math.max(66, height * 0.095);
+
+        const skyGrad = ctx.createLinearGradient(winX, winY, winX, winY + winH);
+        skyGrad.addColorStop(0, "#6cc8ff");
+        skyGrad.addColorStop(0.7, "#c6ecff");
+        skyGrad.addColorStop(1, "#fff4cf");
+        roundRectPath(winX, winY, winW, winH, 8);
+        ctx.fillStyle = skyGrad;
+        ctx.fill();
+
+        // Distant trees & clouds outside window
+        ctx.save();
+        roundRectPath(winX, winY, winW, winH, 8);
+        ctx.clip();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        const cloudDrift = (t * 8) % (winW + 80);
+        ctx.beginPath();
+        ctx.arc(winX - 20 + cloudDrift, winY + winH * 0.28, 18, 0, Math.PI * 2);
+        ctx.arc(winX - 4 + cloudDrift, winY + winH * 0.24, 22, 0, Math.PI * 2);
+        ctx.arc(winX + 14 + cloudDrift, winY + winH * 0.29, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#529460";
+        ctx.beginPath();
+        ctx.arc(winX + winW * 0.22, winY + winH, 42, Math.PI, 0);
+        ctx.arc(winX + winW * 0.72, winY + winH, 52, Math.PI, 0);
+        ctx.fill();
+        ctx.restore();
+
+        // Window frame & sill
+        roundRectPath(winX, winY, winW, winH, 8);
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = "#8a5a36";
+        ctx.stroke();
+
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(winX + winW * 0.5, winY);
+        ctx.lineTo(winX + winW * 0.5, winY + winH);
+        ctx.moveTo(winX, winY + winH * 0.46);
+        ctx.lineTo(winX + winW, winY + winH * 0.46);
+        ctx.stroke();
+
+        // Sill + potted classroom plant
+        roundRectPath(winX - 10, winY + winH, winW + 20, 12, 4);
+        ctx.fillStyle = "#a36c42";
+        ctx.fill();
+
+        // Potted plant on sill
+        const potX = winX + winW * 0.78;
+        const potY = winY + winH;
+        ctx.fillStyle = "#c9663c";
+        ctx.beginPath();
+        ctx.moveTo(potX - 14, potY - 22);
+        ctx.lineTo(potX + 14, potY - 22);
+        ctx.lineTo(potX + 10, potY);
+        ctx.lineTo(potX - 10, potY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#2d8a4e";
+        ctx.beginPath();
+        ctx.ellipse(potX - 8, potY - 30, 11, 5, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(potX + 8, potY - 31, 11, 5, 0.45, 0, Math.PI * 2);
+        ctx.ellipse(potX, potY - 37, 6, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft animated sunbeam across the room
+        ctx.save();
+        const rayPulse = 0.055 + Math.sin(t * 1.3) * 0.015;
+        ctx.fillStyle = `rgba(255, 240, 175, ${rayPulse})`;
+        ctx.beginPath();
+        ctx.moveTo(winX + winW, winY + 12);
+        ctx.lineTo(width * 0.58, height * 0.18);
+        ctx.lineTo(width * 0.48, floorY + 25);
+        ctx.lineTo(winX, winY + winH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // 4. Main Chalkboard
+        const bx = boardX + (Math.random() - 0.5) * boardShake;
+        const by = boardY + (Math.random() - 0.5) * boardShake;
+
+        // Board drop shadow on wall
+        roundRectPath(bx - 10, by - 4, boardW + 26, boardH + 34, 16);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+        ctx.fill();
+
+        // Wooden frame
+        const frameGrad = ctx.createLinearGradient(bx, by - 14, bx, by + boardH + 20);
+        frameGrad.addColorStop(0, "#8f582e");
+        frameGrad.addColorStop(1, "#5c361a");
+        roundRectPath(bx - 14, by - 14, boardW + 28, boardH + 32, 14);
+        ctx.fillStyle = frameGrad;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#3d220e";
+        ctx.stroke();
+
+        // Slate green board surface
+        const slateGrad = ctx.createLinearGradient(bx, by, bx, by + boardH);
+        slateGrad.addColorStop(0, "#1c4637");
+        slateGrad.addColorStop(0.55, "#173b2e");
+        slateGrad.addColorStop(1, "#122e24");
+        roundRectPath(bx, by, boardW, boardH, 8);
+        ctx.fillStyle = slateGrad;
+        ctx.fill();
+
+        // Damp sponge wipe trail on slate
+        if (wipeProgress > 0.01) {
+          const wipeLeft = bx + boardW * (1 - wipeProgress);
+          const wipeW = boardW * wipeProgress;
+          const dampGrad = ctx.createLinearGradient(wipeLeft, by, wipeLeft + wipeW, by);
+          dampGrad.addColorStop(0, "rgba(10, 26, 20, 0.45)");
+          dampGrad.addColorStop(0.4, "rgba(12, 32, 24, 0.22)");
+          dampGrad.addColorStop(1, "rgba(16, 40, 31, 0.06)");
+          ctx.save();
+          roundRectPath(bx, by, boardW, boardH, 8);
+          ctx.clip();
+          ctx.fillStyle = dampGrad;
+          ctx.fillRect(wipeLeft, by + 10, wipeW, boardH - 20);
+          ctx.restore();
+        }
+
+        // Chalk border inside board
+        ctx.save();
+        ctx.strokeStyle = "rgba(245, 238, 210, 0.24)";
+        ctx.setLineDash([10, 8]);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 12, by + 12, boardW - 24, boardH - 24);
+        ctx.restore();
+
+        // Chalk tray
+        roundRectPath(bx - 18, by + boardH + 5, boardW + 36, 15, 6);
+        ctx.fillStyle = "#9c6234";
+        ctx.fill();
+        ctx.strokeStyle = "#593518";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        const chalkColors = ["#fff6dc", "#ffd166", "#7be0c3", "#ff8fa3"];
+        chalkColors.forEach((cc, i) => {
+          roundRectPath(bx + 26 + i * 26, by + boardH + 2, 18, 6, 3);
+          ctx.fillStyle = cc;
+          ctx.fill();
+        });
+
+        // Formula slots on chalkboard
+        const n = targetSequence.length || 4;
+        const slotGap = Math.max(8, Math.min(16, boardW * 0.018));
+        const slotSize = Math.min(84, Math.max(46, (boardW - 56 - slotGap * (n - 1)) / n));
+        const totalSlotsW = n * slotSize + (n - 1) * slotGap;
+        const slotsStartX = bx + (boardW - totalSlotsW) * 0.5;
+        const slotsY = by + (boardH - slotSize) * 0.48;
+
+        for (let i = 0; i < n; i++) {
+          const sx = slotsStartX + i * (slotSize + slotGap);
+          const sy = slotsY;
+
+          roundRectPath(sx, sy, slotSize, slotSize, 12);
+          ctx.fillStyle = "rgba(255, 248, 220, 0.07)";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "rgba(255, 246, 214, 0.34)";
+          ctx.stroke();
+
+          ctx.fillStyle = "rgba(255, 244, 200, 0.65)";
+          ctx.font = `700 ${Math.max(11, Math.round(slotSize * 0.18))}px system-ui, sans-serif`;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.fillText(String(i + 1), sx + 7, sy + 5);
+
+          const slotNormPos = (sx + slotSize * 0.5 - bx) / boardW;
+          const wipedHere = slotNormPos > 1 - wipeProgress;
+
+          if (phase === "memorize" || phase === "hint") {
+            const alpha =
+              phase === "hint"
+                ? 0.55 + Math.sin(t * 14) * 0.35
+                : wipedHere
+                ? 0.12
+                : 1;
+            drawSymbolGlyph(
+              targetSequence[i],
+              sx + slotSize * 0.5,
+              sy + slotSize * 0.52,
+              slotSize * 0.85,
+              alpha
+            );
+          }
+
+          if ((phase === "wiped" || phase === "hint" || phase === "solved") && playerSequence[i]) {
+            drawSymbolGlyph(
+              playerSequence[i],
+              sx + slotSize * 0.5,
+              sy + slotSize * 0.52,
+              slotSize * 0.85,
+              1
+            );
+            ctx.beginPath();
+            ctx.arc(sx + slotSize - 9, sy + 9, 8, 0, Math.PI * 2);
+            ctx.fillStyle = "#34d399";
+            ctx.fill();
+          }
+        }
+      }
+
+      // ---------------- REALISTIC STANDING DUTY MONITOR ----------------
+      function drawRealisticDutyMonitor(t) {
+        const { floorY, deskY, boardX, boardY, boardW, boardH } = getMetrics();
+        const footY = floorY + (deskY - floorY) * 0.62; // firmly planted on parquet floor!
+        const x = boardX + boardW * monitorNormX;
+        const isWiping = phase === "memorize" && wipeProgress > 0.01 && wipeProgress < 0.99;
+
+        // Scale proportional to classroom height (~36% of viewport height)
+        const s = Math.max(0.75, Math.min(1.28, height / 760));
+        const walkCycle = isWiping ? t * 8.5 : 0;
+        const stride = isWiping ? Math.sin(walkCycle) * 14 * s : 0;
+        const bob = isWiping ? Math.abs(Math.cos(walkCycle)) * -5 * s : Math.sin(t * 2.2) * 1.5 * s;
+        const blink = (t + 1.3) % 4.4 > 4.24;
+
+        ctx.save();
+        ctx.translate(x, footY);
+
+        // Ground contact shadow on parquet floor
+        ctx.fillStyle = "rgba(20, 12, 6, 0.34)";
+        ctx.beginPath();
+        ctx.ellipse(0, 3 * s, 36 * s, 9 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Back leg (navy school trousers + sneaker)
+        drawLeg(10 * s, -95 * s + bob, 12 * s - stride, 0, s, "#1e324d", "#182940", true);
+        // Front leg
+        drawLeg(-10 * s, -95 * s + bob, -12 * s + stride, 0, s, "#264063", "#1c314d", false);
+
+        // Relaxed right arm (hanging slightly behind)
+        ctx.save();
+        ctx.strokeStyle = "#3264a8";
+        ctx.lineWidth = 14 * s;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(19 * s, -162 * s + bob);
+        ctx.quadraticCurveTo(30 * s, -132 * s + bob, 26 * s - stride * 0.5, -104 * s + bob);
+        ctx.stroke();
+        // Hand
+        ctx.fillStyle = "#f4c29f";
+        ctx.beginPath();
+        ctx.arc(26 * s - stride * 0.5, -98 * s + bob, 7.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Torso (school polo / knitted vest over collared shirt)
+        const torsoGrad = ctx.createLinearGradient(-24 * s, -172 * s + bob, 24 * s, -94 * s + bob);
+        torsoGrad.addColorStop(0, "#3d78c4");
+        torsoGrad.addColorStop(1, "#275391");
+        ctx.fillStyle = torsoGrad;
+        ctx.beginPath();
+        ctx.moveTo(-21 * s, -172 * s + bob);
+        ctx.quadraticCurveTo(0, -176 * s + bob, 22 * s, -172 * s + bob);
+        ctx.lineTo(25 * s, -96 * s + bob);
+        ctx.quadraticCurveTo(0, -90 * s + bob, -24 * s, -96 * s + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shirt collar
+        ctx.fillStyle = "#e6eef8";
+        ctx.beginPath();
+        ctx.moveTo(-11 * s, -174 * s + bob);
+        ctx.lineTo(0, -162 * s + bob);
+        ctx.lineTo(11 * s, -174 * s + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        // Belt
+        ctx.fillStyle = "#3b2718";
+        ctx.fillRect(-24 * s, -101 * s + bob, 49 * s, 6 * s);
+        ctx.fillStyle = "#d4a64a";
+        ctx.fillRect(-4 * s, -101 * s + bob, 8 * s, 6 * s);
+
+        // Neck with chin shadow
+        ctx.fillStyle = "#e8b38e";
+        roundRectPath(-7 * s, -187 * s + bob, 14 * s, 16 * s, 5 * s);
+        ctx.fill();
+        ctx.fillStyle = "rgba(130, 72, 42, 0.25)";
+        ctx.fillRect(-7 * s, -186 * s + bob, 14 * s, 5 * s);
+
+        // Head (anatomical oval with jaw)
+        ctx.save();
+        ctx.translate(0, -210 * s + bob);
+
+        // Ears
+        ctx.fillStyle = "#edb894";
+        ctx.beginPath();
+        ctx.ellipse(-22 * s, 2 * s, 4.5 * s, 7.5 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(22 * s, 2 * s, 4.5 * s, 7.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Face skin gradient
+        const skinGrad = ctx.createRadialGradient(-5 * s, -8 * s, 4 * s, 0, 0, 26 * s);
+        skinGrad.addColorStop(0, "#fce0c8");
+        skinGrad.addColorStop(1, "#e8b38e");
+        ctx.fillStyle = skinGrad;
+        ctx.beginPath();
+        ctx.moveTo(-21 * s, -6 * s);
+        ctx.bezierCurveTo(-22 * s, -26 * s, 22 * s, -26 * s, 21 * s, -6 * s);
+        ctx.bezierCurveTo(21 * s, 16 * s, 10 * s, 24 * s, 0, 25 * s);
+        ctx.bezierCurveTo(-10 * s, 24 * s, -21 * s, 16 * s, -21 * s, -6 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Layered chestnut hair
+        ctx.fillStyle = "#4a2c16";
+        ctx.beginPath();
+        ctx.moveTo(-23 * s, -4 * s);
+        ctx.bezierCurveTo(-25 * s, -28 * s, -6 * s, -34 * s, 10 * s, -30 * s);
+        ctx.bezierCurveTo(25 * s, -26 * s, 25 * s, -10 * s, 22 * s, -2 * s);
+        ctx.bezierCurveTo(18 * s, -12 * s, 8 * s, -17 * s, -4 * s, -14 * s);
+        ctx.bezierCurveTo(-12 * s, -12 * s, -19 * s, -12 * s, -23 * s, -4 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Hair highlight
+        ctx.strokeStyle = "rgba(148, 98, 56, 0.55)";
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        ctx.arc(-2 * s, -18 * s, 14 * s, Math.PI * 1.1, Math.PI * 1.75);
+        ctx.stroke();
+
+        // Eyes looking slightly left toward sponge
+        drawRealisticEye(-8 * s, -1 * s, s * 0.92, -1.2, -0.5, blink, "#3a5a78");
+        drawRealisticEye(7 * s, -1 * s, s * 0.92, -1.2, -0.5, blink, "#3a5a78");
+
+        // Eyebrows
+        ctx.strokeStyle = "#4a2c16";
+        ctx.lineWidth = 2.2 * s;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-13 * s, -8.5 * s);
+        ctx.quadraticCurveTo(-8 * s, -10.5 * s, -4 * s, -8.5 * s);
+        ctx.moveTo(3 * s, -8.5 * s);
+        ctx.quadraticCurveTo(7 * s, -10.5 * s, 12 * s, -8.5 * s);
+        ctx.stroke();
+
+        // Subtle nose
+        ctx.strokeStyle = "#c98e68";
+        ctx.lineWidth = 1.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(-1 * s, 1 * s);
+        ctx.quadraticCurveTo(-3 * s, 7 * s, 1 * s, 8 * s);
+        ctx.stroke();
+
+        // Focused smile
+        ctx.strokeStyle = "#a35845";
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.moveTo(-6 * s, 14 * s);
+        ctx.quadraticCurveTo(0, 17.5 * s, 6 * s, 14 * s);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // Raised Left Arm holding wet sponge scrubbing the chalkboard!
+        const scrubX = isWiping ? Math.cos(t * 14) * 14 * s : 0;
+        const scrubY = isWiping ? Math.sin(t * 14) * 18 * s : 0;
+        const spongeTargetY = Math.min(-185 * s, (boardY + boardH * 0.56) - footY);
+        const handX = -32 * s + scrubX;
+        const handY = spongeTargetY + scrubY;
+        const shoulderX = -20 * s;
+        const shoulderY = -164 * s + bob;
+        const elbowX = -38 * s + scrubX * 0.35;
+        const elbowY = (shoulderY + handY) * 0.52 + 12 * s;
+
+        // Upper sleeve & forearm
+        ctx.strokeStyle = "#3264a8";
+        ctx.lineWidth = 15 * s;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(shoulderX, shoulderY);
+        ctx.lineTo(elbowX, elbowY);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#f4c29f";
+        ctx.lineWidth = 11.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(elbowX, elbowY);
+        ctx.lineTo(handX, handY);
+        ctx.stroke();
+
+        // Yellow & green wet sponge
+        ctx.save();
+        ctx.translate(handX - 4 * s, handY - 6 * s);
+        ctx.rotate(-0.18 + Math.sin(t * 14) * 0.08);
+        roundRectPath(-18 * s, -12 * s, 36 * s, 20 * s, 5 * s);
+        ctx.fillStyle = "#facc15";
+        ctx.fill();
+        roundRectPath(-18 * s, -12 * s, 36 * s, 6 * s, 3 * s);
+        ctx.fillStyle = "#16a34a";
+        ctx.fill();
+        ctx.strokeStyle = "#a16207";
+        ctx.lineWidth = 1.6 * s;
+        roundRectPath(-18 * s, -12 * s, 36 * s, 20 * s, 5 * s);
+        ctx.stroke();
+
+        // Fingers gripping sponge
+        ctx.fillStyle = "#f4c29f";
+        ctx.beginPath();
+        ctx.arc(6 * s, 7 * s, 6.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      function drawLeg(hipX, hipY, footX, footY, s, color, darkColor, isBack) {
+        const kneeX = (hipX + footX) * 0.5 + (isBack ? 2 * s : -3 * s);
+        const kneeY = (hipY + footY) * 0.5;
+
+        ctx.strokeStyle = isBack ? darkColor : color;
+        ctx.lineWidth = 17 * s;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(footX, footY - 8 * s);
+        ctx.stroke();
+
+        // Realistic sneaker planted flat on floor
+        ctx.fillStyle = isBack ? "#2d3748" : "#3b495e";
+        ctx.beginPath();
+        ctx.moveTo(footX - 15 * s, footY);
+        ctx.lineTo(footX + 12 * s, footY);
+        ctx.quadraticCurveTo(footX + 14 * s, footY - 12 * s, footX + 4 * s, footY - 13 * s);
+        ctx.lineTo(footX - 8 * s, footY - 13 * s);
+        ctx.quadraticCurveTo(footX - 18 * s, footY - 8 * s, footX - 15 * s, footY);
+        ctx.closePath();
+        ctx.fill();
+
+        // White sneaker sole
+        ctx.fillStyle = "#e2e8f0";
+        roundRectPath(footX - 16 * s, footY - 4 * s, 30 * s, 4.5 * s, 2 * s);
+        ctx.fill();
+      }
+
+      function drawRealisticEye(cx, cy, s, lookX, lookY, blink, irisColor) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (blink) {
+          ctx.strokeStyle = "#3b2314";
+          ctx.lineWidth = 2 * s;
+          ctx.beginPath();
+          ctx.moveTo(-5.2 * s, 0);
+          ctx.quadraticCurveTo(0, 2.6 * s, 5.2 * s, 0);
+          ctx.stroke();
+        } else {
+          // Sclera
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5.4 * s, 4.1 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Iris
+          ctx.fillStyle = irisColor;
+          ctx.beginPath();
+          ctx.arc(lookX * s, lookY * s, 2.9 * s, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Pupil
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.arc(lookX * s, lookY * s, 1.5 * s, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Specular highlight
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc((lookX - 1.1) * s, (lookY - 1.1) * s, 1.0 * s, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Upper eyelid lash line
+          ctx.strokeStyle = "#2b190e";
+          ctx.lineWidth = 1.7 * s;
+          ctx.beginPath();
+          ctx.arc(0, 0.5 * s, 5.4 * s, Math.PI * 1.12, Math.PI * 1.88);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // ---------------- FOREGROUND DESK & REALISTIC SEATED KATYA ----------------
+      function drawDeskAndKatya(t) {
+        const { deskY } = getMetrics();
+        const s = Math.max(0.85, Math.min(1.25, height / 760));
+        const katyaX = Math.max(125, width * 0.125);
+
+        // 1. Katya's chair backrest & torso behind desk edge
+        const breathe = Math.sin(t * 2.4) * 1.8 * s;
+        const bounce = katyaHappyTimer > 0 ? Math.abs(Math.sin(t * 14)) * -8 * s : 0;
+        const blink = (t + 0.4) % 3.9 > 3.74;
+
+        ctx.save();
+        ctx.translate(katyaX, deskY);
+
+        // Chair backrest (wood + curved metal tube)
+        roundRectPath(-64 * s, -96 * s, 128 * s, 46 * s, 14 * s);
+        ctx.fillStyle = "#a36a3c";
+        ctx.fill();
+        ctx.strokeStyle = "#5c381c";
+        ctx.lineWidth = 3 * s;
+        ctx.stroke();
+
+        // Katya's shoulders & knitted coral-berry cardigan
+        const sweaterGrad = ctx.createLinearGradient(0, -110 * s, 0, 20 * s);
+        sweaterGrad.addColorStop(0, "#e84a6f");
+        sweaterGrad.addColorStop(1, "#b8294c");
+        ctx.fillStyle = sweaterGrad;
+        ctx.beginPath();
+        ctx.moveTo(-54 * s, 12 * s);
+        ctx.bezierCurveTo(-58 * s, -54 * s + breathe + bounce, -42 * s, -86 * s + breathe + bounce, -16 * s, -92 * s + breathe + bounce);
+        ctx.lineTo(16 * s, -92 * s + breathe + bounce);
+        ctx.bezierCurveTo(42 * s, -86 * s + breathe + bounce, 58 * s, -54 * s + breathe + bounce, 54 * s, 12 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // White Peter-Pan shirt collar
+        ctx.fillStyle = "#f8f4e8";
+        ctx.beginPath();
+        ctx.ellipse(-13 * s, -84 * s + breathe + bounce, 14 * s, 8 * s, 0.35, 0, Math.PI * 2);
+        ctx.ellipse(13 * s, -84 * s + breathe + bounce, 14 * s, 8 * s, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Neck + soft shadow
+        ctx.fillStyle = "#f0be9c";
+        roundRectPath(-10 * s, -112 * s + breathe + bounce, 20 * s, 26 * s, 7 * s);
+        ctx.fill();
+        ctx.fillStyle = "rgba(145, 82, 50, 0.24)";
+        ctx.fillRect(-10 * s, -110 * s + breathe + bounce, 20 * s, 7 * s);
+
+        // Head (realistic foreground scale & proportions)
+        ctx.save();
+        ctx.translate(0, -142 * s + breathe + bounce);
+
+        // Back hair braids resting over shoulders
+        ctx.fillStyle = "#6e3819";
+        ctx.beginPath();
+        ctx.ellipse(-34 * s, 18 * s, 12 * s, 26 * s, 0.25, 0, Math.PI * 2);
+        ctx.ellipse(34 * s, 18 * s, 12 * s, 26 * s, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        // Hair ribbons (mint teal)
+        ctx.fillStyle = "#34d399";
+        ctx.beginPath();
+        ctx.ellipse(-38 * s, 32 * s, 9 * s, 5 * s, 0.3, 0, Math.PI * 2);
+        ctx.ellipse(38 * s, 32 * s, 9 * s, 5 * s, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Ears
+        ctx.fillStyle = "#f0be9c";
+        ctx.beginPath();
+        ctx.ellipse(-31 * s, 4 * s, 5.5 * s, 9.5 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(31 * s, 4 * s, 5.5 * s, 9.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Face oval with realistic cheek shading
+        const kSkin = ctx.createRadialGradient(-8 * s, -10 * s, 6 * s, 0, 0, 38 * s);
+        kSkin.addColorStop(0, "#ffe7d4");
+        kSkin.addColorStop(1, "#eeb996");
+        ctx.fillStyle = kSkin;
+        ctx.beginPath();
+        ctx.moveTo(-30 * s, -8 * s);
+        ctx.bezierCurveTo(-31 * s, -36 * s, 31 * s, -36 * s, 30 * s, -8 * s);
+        ctx.bezierCurveTo(30 * s, 22 * s, 15 * s, 34 * s, 0, 35 * s);
+        ctx.bezierCurveTo(-15 * s, 34 * s, -30 * s, 22 * s, -30 * s, -8 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Soft rosy cheeks
+        ctx.fillStyle = "rgba(244, 114, 134, 0.22)";
+        ctx.beginPath();
+        ctx.ellipse(-16 * s, 11 * s, 8 * s, 4.5 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(16 * s, 11 * s, 8 * s, 4.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rich hair volume + side-swept bangs
+        ctx.fillStyle = "#7a3e1c";
+        ctx.beginPath();
+        ctx.moveTo(-33 * s, 2 * s);
+        ctx.bezierCurveTo(-37 * s, -36 * s, -10 * s, -47 * s, 12 * s, -43 * s);
+        ctx.bezierCurveTo(35 * s, -38 * s, 37 * s, -12 * s, 33 * s, 2 * s);
+        ctx.bezierCurveTo(27 * s, -16 * s, 14 * s, -22 * s, 2 * s, -16 * s);
+        ctx.bezierCurveTo(-12 * s, -10 * s, -24 * s, -14 * s, -33 * s, 2 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Hair sheen highlight
+        ctx.strokeStyle = "rgba(186, 124, 72, 0.55)";
+        ctx.lineWidth = 3.5 * s;
+        ctx.beginPath();
+        ctx.arc(0, -24 * s, 21 * s, Math.PI * 1.15, Math.PI * 1.82);
+        ctx.stroke();
+
+        // Gaze direction: looks up-right at board during memorize/hint, down-right at desk during input
+        const lookX = phase === "memorize" || phase === "hint" ? 1.8 : 1.0;
+        const lookY = phase === "memorize" || phase === "hint" ? -1.4 : katyaWriteTimer > 0 ? 1.5 : 0.4;
+
+        drawRealisticEye(-11.5 * s, -1 * s, s * 1.12, lookX, lookY, blink, "#3f7a4c");
+        drawRealisticEye(11.5 * s, -1 * s, s * 1.12, lookX, lookY, blink, "#3f7a4c");
+
+        // Expressive eyebrows
+        ctx.strokeStyle = "#613014";
+        ctx.lineWidth = 2.4 * s;
+        ctx.lineCap = "round";
+        const browLift = katyaWorriedTimer > 0 ? -2.5 * s : katyaHappyTimer > 0 ? -1.5 * s : 0;
+        ctx.beginPath();
+        ctx.moveTo(-18 * s, -11 * s + browLift);
+        ctx.quadraticCurveTo(-11.5 * s, -14 * s + browLift, -5.5 * s, -11 * s + browLift);
+        ctx.moveTo(5.5 * s, -11 * s + browLift);
+        ctx.quadraticCurveTo(11.5 * s, -14 * s + browLift, 18 * s, -11 * s + browLift);
+        ctx.stroke();
+
+        // Nose
+        ctx.strokeStyle = "#cc906a";
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.moveTo(0, 1 * s);
+        ctx.quadraticCurveTo(2.5 * s, 8 * s, -1 * s, 9.5 * s);
+        ctx.stroke();
+
+        // Expressive mouth
+        ctx.strokeStyle = "#b5495c";
+        ctx.lineWidth = 2.4 * s;
+        ctx.beginPath();
+        if (katyaHappyTimer > 0 || phase === "solved") {
+          ctx.fillStyle = "#d95b70";
+          ctx.moveTo(-9 * s, 17 * s);
+          ctx.quadraticCurveTo(0, 26 * s, 9 * s, 17 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (katyaWorriedTimer > 0) {
+          ctx.arc(0, 22 * s, 4 * s, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.moveTo(-7 * s, 18 * s);
+          ctx.quadraticCurveTo(0, 22.5 * s, 7 * s, 18 * s);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+        ctx.restore();
+
+        // 2. Foreground Wooden School Desk Surface
+        const deskGrad = ctx.createLinearGradient(0, deskY, 0, height);
+        deskGrad.addColorStop(0, "#a86d3f");
+        deskGrad.addColorStop(0.14, "#8c572f");
+        deskGrad.addColorStop(1, "#543118");
+        ctx.fillStyle = deskGrad;
+        ctx.fillRect(0, deskY, width, height - deskY);
+
+        // Desk front edge highlight
+        ctx.fillStyle = "#c48754";
+        ctx.fillRect(0, deskY, width, 5);
+        ctx.fillStyle = "rgba(40, 18, 6, 0.35)";
+        ctx.fillRect(0, deskY + 5, width, 4);
+
+        // Wood grain lines
+        ctx.strokeStyle = "rgba(255, 215, 165, 0.08)";
+        ctx.lineWidth = 2;
+        for (let y = deskY + 20; y < height; y += 22) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+
+        // 3. Open Checkered School Notebook & Katya's Arms Resting ON the Desk!
+        ctx.save();
+        ctx.translate(katyaX, deskY);
+
+        // Notebook contact shadow
+        roundRectPath(-58 * s, 26 * s, 126 * s, 68 * s, 6 * s);
+        ctx.fillStyle = "rgba(28, 14, 6, 0.32)";
+        ctx.fill();
+
+        // Open notebook cover (teal)
+        roundRectPath(-62 * s, 20 * s, 124 * s, 68 * s, 6 * s);
+        ctx.fillStyle = "#1f6f78";
+        ctx.fill();
+
+        // Cream lined pages (not stark white!)
+        roundRectPath(-56 * s, 24 * s, 54 * s, 60 * s, 3 * s);
+        ctx.fillStyle = "#f7eed6";
+        ctx.fill();
+        roundRectPath(2 * s, 24 * s, 54 * s, 60 * s, 3 * s);
+        ctx.fillStyle = "#efe4c6";
+        ctx.fill();
+
+        // Subtle grid lines in notebook
+        ctx.strokeStyle = "rgba(86, 134, 178, 0.25)";
+        ctx.lineWidth = 1;
+        for (let gy = 34 * s; gy < 80 * s; gy += 9 * s) {
+          ctx.beginPath();
+          ctx.moveTo(-54 * s, gy);
+          ctx.lineTo(-4 * s, gy);
+          ctx.moveTo(4 * s, gy);
+          ctx.lineTo(54 * s, gy);
+          ctx.stroke();
+        }
+
+        // Mini checkmarks written in Katya's notebook for each solved step
+        for (let i = 0; i < playerSequence.length; i++) {
+          const col = i % 5;
+          const row = Math.floor(i / 5);
+          ctx.fillStyle = playerSequence[i].color;
+          ctx.beginPath();
+          ctx.arc(-44 * s + col * 9 * s, 38 * s + row * 12 * s, 3.2 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Katya's Left Forearm resting on desk holding notebook corner
+        ctx.strokeStyle = "#d93b60";
+        ctx.lineWidth = 19 * s;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-50 * s, -4 * s);
+        ctx.quadraticCurveTo(-66 * s, 22 * s, -46 * s, 44 * s);
+        ctx.stroke();
+        ctx.fillStyle = "#f4c29f";
+        ctx.beginPath();
+        ctx.ellipse(-42 * s, 48 * s, 10 * s, 7 * s, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Katya's Right Forearm & Hand holding wooden pencil over notebook
+        const writeWiggle = katyaWriteTimer > 0 ? Math.sin(t * 28) * 5 * s : 0;
+        ctx.strokeStyle = "#d93b60";
+        ctx.lineWidth = 19 * s;
+        ctx.beginPath();
+        ctx.moveTo(50 * s, -4 * s);
+        ctx.quadraticCurveTo(68 * s, 24 * s, 44 * s + writeWiggle, 48 * s);
+        ctx.stroke();
+
+        // Wooden Pencil
+        ctx.save();
+        ctx.translate(36 * s + writeWiggle, 50 * s);
+        ctx.rotate(-0.62);
+        roundRectPath(-24 * s, -3 * s, 40 * s, 6 * s, 2 * s);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.fillStyle = "#fde68a";
+        ctx.beginPath();
+        ctx.moveTo(-24 * s, -3 * s);
+        ctx.lineTo(-33 * s, 0);
+        ctx.lineTo(-24 * s, 3 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.moveTo(-30 * s, -1.1 * s);
+        ctx.lineTo(-33 * s, 0);
+        ctx.lineTo(-30 * s, 1.1 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Right hand fingers around pencil
+        ctx.fillStyle = "#f4c29f";
+        ctx.beginPath();
+        ctx.ellipse(40 * s + writeWiggle, 50 * s, 10.5 * s, 7.5 * s, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // ---------------- CHOICE TILES ----------------
+      function drawChoiceTiles() {
+        choicePool.forEach((item) => {
+          const sx = item.x + (Math.random() - 0.5) * item.shake;
+          const sy = item.y + (Math.random() - 0.5) * item.shake;
+          const scale = 1 + item.pulse * 0.08;
+
+          ctx.save();
+          ctx.translate(sx + item.w * 0.5, sy + item.h * 0.5);
+          ctx.scale(scale, scale);
+          ctx.translate(-item.w * 0.5, -item.h * 0.5);
+
+          roundRectPath(0, 5, item.w, item.h, 15);
+          ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+          ctx.fill();
+
+          const cardGrad = ctx.createLinearGradient(0, 0, 0, item.h);
+          cardGrad.addColorStop(0, "#2c4a5c");
+          cardGrad.addColorStop(1, "#1e3442");
+          roundRectPath(0, 0, item.w, item.h, 15);
+          ctx.fillStyle = cardGrad;
+          ctx.fill();
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "rgba(255, 240, 190, 0.45)";
+          ctx.stroke();
+
+          drawSymbolGlyph(
+            item.token,
+            item.w * 0.5,
+            item.h * 0.46,
+            Math.min(item.w, item.h) * 0.88,
+            1
+          );
+
+          ctx.restore();
+        });
+      }
+
+      // ---------------- PARTICLES ----------------
+      function drawParticles() {
+        chalkParticles.forEach((p) => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        confettiParticles.forEach((c) => {
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.fillStyle = c.color;
+          ctx.fillRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h);
+          ctx.restore();
+        });
+      }
+
+      function spawnChalkDust(x, y, color = "#fff6dc") {
+        for (let i = 0; i < 4; i++) {
+          chalkParticles.push({
+            x: x + (Math.random() - 0.5) * 26,
+            y: y + (Math.random() - 0.5) * 26,
+            vx: (Math.random() - 0.5) * 70,
+            vy: -20 - Math.random() * 55,
+            r: 2 + Math.random() * 3.2,
+            color,
+            life: 0.7 + Math.random() * 0.3
+          });
+        }
+      }
+
+      function spawnCelebrationConfetti() {
+        const colors = ["#ffd166", "#06d6a0", "#4cc9f0", "#ff5c8a", "#c77dff"];
+        for (let i = 0; i < 52; i++) {
+          confettiParticles.push({
+            x: width * (0.28 + Math.random() * 0.52),
+            y: height * 0.34,
+            vx: (Math.random() - 0.5) * 350,
+            vy: -140 - Math.random() * 250,
+            w: 7 + Math.random() * 6,
+            h: 4 + Math.random() * 4,
+            rot: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 10,
+            color: colors[i % colors.length],
+            life: 1.6 + Math.random() * 0.6
+          });
+        }
+      }
+
+      // ---------------- INPUT ----------------
+      function handleCanvasClick(e) {
+        ensureAudio();
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+
+        if (phase === "memorize") {
+          phase = "wiped";
+          wipeProgress = 1;
+          monitorNormX = 0.08;
+          playWipeSweep();
+          return;
+        }
+
+        if (phase !== "wiped" && phase !== "hint") return;
+
+        for (const item of choicePool) {
+          if (px >= item.x && px <= item.x + item.w && py >= item.y && py <= item.y + item.h) {
+            const expectedIdx = playerSequence.length;
+            const expectedToken = targetSequence[expectedIdx];
+
+            if (expectedToken && item.token.id === expectedToken.id) {
+              playerSequence.push(item.token);
+              item.pulse = 1;
+              katyaWriteTimer = 0.45;
+              playChalkTick(expectedIdx);
+              spawnChalkDust(item.x + item.w * 0.5, item.y + item.h * 0.5, item.token.color);
+
+              if (playerSequence.length === targetSequence.length) {
+                phase = "solved";
+                solvedTimer = 0;
+                completedCount++;
+                katyaHappyTimer = 1.8;
+                playSuccessFanfare();
+                spawnCelebrationConfetti();
+              }
+            } else {
+              item.shake = 12;
+              boardShake = 6;
+              katyaWorriedTimer = 1.2;
+              phase = "hint";
+              hintTimer = 1.35;
+              playGentleBonk();
+            }
+            break;
+          }
+        }
+      }
+
+      gradeButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          ensureAudio();
+          grade = Number(btn.dataset.grade);
+          gradeButtons.forEach((b) => b.classList.toggle("active", b === btn));
+          generateRound(true);
+          playNextWhoosh();
+        });
+      });
+
+      langBtn.addEventListener("click", () => {
+        ensureAudio();
+        lang = lang === "uk" ? "ru" : "uk";
+        langBtn.textContent = lang === "uk" ? "УКР" : "РУС";
+        playChalkTick(3);
+      });
+
+      replayBtn.addEventListener("click", () => {
+        ensureAudio();
+        phase = "hint";
+        hintTimer = 1.4;
+        playChalkTick(2);
+      });
+
+      nextBtn.addEventListener("click", () => {
+        ensureAudio();
+        playNextWhoosh();
+        generateRound(true);
+      });
+
+      canvas.addEventListener("pointerdown", handleCanvasClick);
+      window.addEventListener("resize", resize);
+
+      // ---------------- MAIN LOOP ----------------
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const t = now / 1000;
+
+        if (phase === "memorize") {
+          phaseTimer += dt;
+          const ratio = Math.min(1, phaseTimer / memorizeDuration);
+          const prevWipe = wipeProgress;
+          wipeProgress = ratio;
+          monitorNormX = 0.94 - ratio * 0.86;
+          if (Math.floor(ratio * 7) > Math.floor(prevWipe * 7)) {
+            playWipeSweep();
+            const { boardX, boardY, boardW, boardH } = getMetrics();
+            spawnChalkDust(boardX + boardW * monitorNormX - 18, boardY + boardH * 0.5, "#e2e8f0");
+          }
+          if (ratio >= 1) {
+            phase = "wiped";
+          }
+        } else if (phase === "hint") {
+          hintTimer -= dt;
+          if (hintTimer <= 0) phase = "wiped";
+        } else if (phase === "solved") {
+          solvedTimer += dt;
+          if (solvedTimer > 2.2) generateRound(true);
+        }
+
+        if (katyaHappyTimer > 0) katyaHappyTimer = Math.max(0, katyaHappyTimer - dt);
+        if (katyaWriteTimer > 0) katyaWriteTimer = Math.max(0, katyaWriteTimer - dt);
+        if (katyaWorriedTimer > 0) katyaWorriedTimer = Math.max(0, katyaWorriedTimer - dt);
+        if (boardShake > 0) boardShake = Math.max(0, boardShake - dt * 28);
+
+        choicePool.forEach((item) => {
+          if (item.shake > 0) item.shake = Math.max(0, item.shake - dt * 45);
+          if (item.pulse > 0) item.pulse = Math.max(0, item.pulse - dt * 4);
+        });
+
+        chalkParticles = chalkParticles.filter((p) => {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 120 * dt;
+          p.life -= dt * 1.4;
+          return p.life > 0;
+        });
+
+        confettiParticles = confettiParticles.filter((c) => {
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+          c.vy += 380 * dt;
+          c.rot += c.vRot * dt;
+          c.life -= dt;
+          return c.life > 0;
+        });
+
+        ctx.clearRect(0, 0, width, height);
+        drawClassroomRoom(t);
+        drawRealisticDutyMonitor(t);
+        drawDeskAndKatya(t);
+        drawChoiceTiles();
+        drawParticles();
+
+        requestAnimationFrame(tick);
+      }
+
+      resize();
+      generateRound(true);
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
