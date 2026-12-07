@@ -1,0 +1,2128 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Оператор сортувальної лінії</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    /* Мінімалістична верхня панель керування поверх Canvas */
+    .hud-controls {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+      gap: 10px;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      appearance: none;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(8px);
+      color: #f8fafc;
+      font-weight: 800;
+      font-size: clamp(13px, 1.3vw, 16px);
+      padding: 8px 14px;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      letter-spacing: 0.4px;
+    }
+
+    .pill-btn:hover {
+      transform: translateY(-2px);
+      background: rgba(30, 41, 59, 0.92);
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.95);
+    }
+
+    .pill-btn.active {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      border-color: #fef3c7;
+      color: #0f172a;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+    }
+
+    .pill-btn.action-next {
+      background: linear-gradient(135deg, #0ea5e9, #0284c7);
+      border-color: #bae6fd;
+      color: #ffffff;
+    }
+
+    .pill-btn.action-next:hover {
+      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+    }
+
+    .pill-btn.lang-btn {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: #a7f3d0;
+      color: #ffffff;
+      min-width: 68px;
+      text-align: center;
+    }
+
+    .pill-btn.sound-btn {
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (max-width: 720px) {
+      .hud-controls {
+        top: 8px;
+        left: 8px;
+        right: 8px;
+      }
+      .pill-btn {
+        padding: 6px 10px;
+        font-size: 12px;
+        border-radius: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="scene"></canvas>
+
+    <div class="hud-controls">
+      <div class="hud-group" id="grade-buttons">
+        <button class="pill-btn active" data-grade="1" id="btn-g1">1 клас</button>
+        <button class="pill-btn" data-grade="2" id="btn-g2">2 клас</button>
+        <button class="pill-btn" data-grade="3" id="btn-g3">3 клас</button>
+        <button class="pill-btn" data-grade="4" id="btn-g4">4 клас</button>
+      </div>
+
+      <div class="hud-group">
+        <button class="pill-btn sound-btn" id="btn-sound" aria-label="Sound">
+          <svg id="icon-sound-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" style="display:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button class="pill-btn action-next" id="btn-next">Далі</button>
+        <button class="pill-btn lang-btn" id="btn-lang">УКР</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. СЛОВНИКИ (УКР / РУС) — ЛИШЕ НЕОБХІДНІ НАПИСИ ДЛЯ ПРАВИЛ ТА КНОПОК
+      // =========================================================================
+      const I18N = {
+        uk: {
+          grades: ['1 клас', '2 клас', '3 клас', '4 клас'],
+          next: 'Далі',
+          lang: 'УКР',
+          colors: {
+            blue: 'СИНЯ',
+            green: 'ЗЕЛЕНА',
+            red: 'ЧЕРВОНА',
+            yellow: 'ЖОВТА'
+          },
+          symbols: {
+            star: 'ЗІРКА',
+            circle: 'КОЛО',
+            triangle: 'ТРИКУТНИК',
+            bolt: 'БЛИСКАВКА'
+          },
+          noDefect: 'БЕЗ БРАКУ',
+          byColor: 'ЗА КОЛЬОРОМ',
+          bySymbol: 'ЗА СИМВОЛОМ',
+          valve: 'ПАРА'
+        },
+        ru: {
+          grades: ['1 класс', '2 класс', '3 класс', '4 класс'],
+          next: 'Дальше',
+          lang: 'РУС',
+          colors: {
+            blue: 'СИНЯЯ',
+            green: 'ЗЕЛЁНАЯ',
+            red: 'КРАСНАЯ',
+            yellow: 'ЖЁЛТАЯ'
+          },
+          symbols: {
+            star: 'ЗВЕЗДА',
+            circle: 'КРУГ',
+            triangle: 'ТРЕУГОЛЬНИК',
+            bolt: 'МОЛНИЯ'
+          },
+          noDefect: 'БЕЗ БРАКА',
+          byColor: 'ПО ЦВЕТУ',
+          bySymbol: 'ПО СИМВОЛУ',
+          valve: 'ПАР'
+        }
+      };
+
+      // =========================================================================
+      // 2. ПАЛІТРА КОЛЬОРІВ ТА КОНФІГУРАЦІЯ ОБ'ЄКТІВ
+      // =========================================================================
+      const COLOR_DEFS = {
+        blue:   { main: '#2563eb', light: '#60a5fa', dark: '#1e3a8a', ribbon: '#93c5fd', ink: '#3b82f6' },
+        green:  { main: '#16a34a', light: '#4ade80', dark: '#14532d', ribbon: '#bbf7d0', ink: '#22c55e' },
+        red:    { main: '#dc2626', light: '#f87171', dark: '#7f1d1d', ribbon: '#fecaca', ink: '#ef4444' },
+        yellow: { main: '#eab308', light: '#fde047', dark: '#854d0e', ribbon: '#fef9c3', ink: '#facc15' }
+      };
+
+      const COLOR_KEYS = ['blue', 'green', 'red', 'yellow'];
+      const SYMBOL_KEYS = ['star', 'circle', 'triangle', 'bolt'];
+      const DEFECT_TYPES = ['crushed', 'hole', 'tape', 'smoke'];
+
+      // =========================================================================
+      // 3. ЗВУКОВИЙ СИНТЕЗАТОР (WEB AUDIO API — БЕЗ ЗОВНІШНІХ ФАЙЛІВ)
+      // =========================================================================
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+        }
+
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              this.ctx = new AudioCtx();
+            }
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        playSuccess() {
+          if (!this.enabled) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+
+            gain.gain.setValueAtTime(0.001, now + idx * 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.045 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.22);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.045);
+            osc.stop(now + idx * 0.045 + 0.24);
+          });
+        }
+
+        playWaveComplete() {
+          if (!this.enabled) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          // Веселий гудок потяга + дзвінкий акорд
+          const horn1 = this.ctx.createOscillator();
+          const horn2 = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          horn1.type = 'sawtooth';
+          horn2.type = 'triangle';
+          horn1.frequency.setValueAtTime(293.66, now);
+          horn2.frequency.setValueAtTime(369.99, now);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.12, now + 0.05);
+          gain.gain.setValueAtTime(0.12, now + 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+          horn1.connect(gain);
+          horn2.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          horn1.start(now);
+          horn2.start(now);
+          horn1.stop(now + 0.58);
+          horn2.stop(now + 0.58);
+        }
+
+        playBoing() {
+          if (!this.enabled) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(260, now);
+          osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
+          osc.frequency.exponentialRampToValueAtTime(220, now + 0.26);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        }
+
+        playSiren(isWarningOnly = false) {
+          if (!this.enabled) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = isWarningOnly ? 'sine' : 'triangle';
+          if (isWarningOnly) {
+            osc.frequency.setValueAtTime(660, now);
+            osc.frequency.setValueAtTime(880, now + 0.12);
+          } else {
+            osc.frequency.setValueAtTime(440, now);
+            osc.frequency.linearRampToValueAtTime(780, now + 0.18);
+            osc.frequency.linearRampToValueAtTime(480, now + 0.36);
+          }
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        }
+
+        playSteamRelease() {
+          if (!this.enabled) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const bufferSize = this.ctx.sampleRate * 0.35;
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+          }
+
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1400, now);
+          filter.Q.setValueAtTime(1.5, now);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          noise.start(now);
+        }
+      }
+
+      const sound = new SoundEngine();
+
+      // =========================================================================
+      // 4. СТАН ГРИ ТА НАЛАШТУВАННЯ РІВНІВ (1–4 КЛАСИ)
+      // =========================================================================
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+
+      const state = {
+        lang: 'uk',
+        grade: 1,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        time: 0,
+        lastTimestamp: 0,
+
+        // Прогрес хвилі (завантаження вагона потяга)
+        cargoCount: 0,
+        cargoGoal: 5,
+        waveIndex: 1,
+        trainOffset: 0,
+        trainState: 'parked', // 'parked' | 'departing' | 'arriving'
+
+        // Поточне правило сортування
+        rule: null,
+        ruleFlashTimer: 0,
+        ruleWarningTimer: 0,
+        nextRuleQueued: null,
+        ruleSwitchCooldown: 0,
+
+        // Конвеєр та посилки
+        beltOffset: 0,
+        beltSpeed: 95,
+        spawnTimer: 0,
+        spawnInterval: 2.1,
+        parcels: [],
+        flyingParcels: [],
+
+        // Маніпулятор-роборука
+        arm: {
+          x: 0,
+          y: 0,
+          targetX: 0,
+          targetY: 0,
+          clawOpen: 1,
+          grabbedParcel: null,
+          phase: 'idle', // 'idle' | 'reaching' | 'carrying' | 'returning'
+          timer: 0
+        },
+
+        // Персонаж-оператор
+        operator: {
+          mood: 'happy', // 'happy' | 'cheer' | 'oops' | 'cool'
+          moodTimer: 0,
+          bounce: 0,
+          blinkTimer: 2.5,
+          isBlinking: false,
+          headsetGlow: 0
+        },
+
+        // Клапан тиску / охолодження (активний у 4 класі, декоративно працює у 1-3)
+        pressure: {
+          value: 0.25, // 0..1
+          overheated: false,
+          valveSpin: 0,
+          steamParticles: [],
+          rect: { x: 0, y: 0, r: 44 }
+        },
+
+        // Частинки (іскри, конфетті, дим)
+        particles: [],
+        screenShake: 0
+      };
+
+      // =========================================================================
+      // 5. ГЕНЕРАТОР ПРАВИЛ ТА ПОСИЛОК БЕЗ НАВАНТАЖЕННЯ НА ПАМ'ЯТЬ
+      // =========================================================================
+      function pickRandom(arr, exclude = null) {
+        const pool = exclude ? arr.filter(item => item !== exclude) : arr;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      function generateRule(grade, prevRule = null) {
+        if (grade === 1) {
+          // 1 клас: 1 чітке просте правило (лише колір АБО лише символ)
+          const useColor = Math.random() < 0.55;
+          if (useColor) {
+            const color = pickRandom(COLOR_KEYS, prevRule?.color);
+            return {
+              mode: 'single_color',
+              color,
+              symbol: null,
+              requireNoDefect: true,
+              stroopInk: null,
+              focusCriterion: 'color'
+            };
+          } else {
+            const symbol = pickRandom(SYMBOL_KEYS, prevRule?.symbol);
+            return {
+              mode: 'single_symbol',
+              color: null,
+              symbol,
+              requireNoDefect: true,
+              stroopInk: null,
+              focusCriterion: 'symbol'
+            };
+          }
+        }
+
+        if (grade === 2) {
+          // 2 клас: чергування простих правил (колір <-> символ)
+          const nextIsSymbol = prevRule ? prevRule.mode === 'single_color' : Math.random() < 0.5;
+          if (!nextIsSymbol) {
+            return {
+              mode: 'single_color',
+              color: pickRandom(COLOR_KEYS, prevRule?.color),
+              symbol: null,
+              requireNoDefect: true,
+              stroopInk: null,
+              focusCriterion: 'color'
+            };
+          } else {
+            return {
+              mode: 'single_symbol',
+              color: null,
+              symbol: pickRandom(SYMBOL_KEYS, prevRule?.symbol),
+              requireNoDefect: true,
+              stroopInk: null,
+              focusCriterion: 'symbol'
+            };
+          }
+        }
+
+        if (grade === 3) {
+          // 3 клас: подвійний критерій (КОЛІР + СИМВОЛ) з раптовим перемиканням
+          let color = pickRandom(COLOR_KEYS);
+          let symbol = pickRandom(SYMBOL_KEYS);
+          if (prevRule && prevRule.color === color && prevRule.symbol === symbol) {
+            color = pickRandom(COLOR_KEYS, color);
+          }
+          return {
+            mode: 'double',
+            color,
+            symbol,
+            requireNoDefect: true,
+            stroopInk: null,
+            focusCriterion: 'both'
+          };
+        }
+
+        // 4 клас: висока динаміка — або подвійний критерій + строгий фільтр браку,
+        // або Струп-конфлікт (слово кольору написано іншим кольором, орієнтир за критерієм)
+        const isStroop = Math.random() < 0.45;
+        if (isStroop) {
+          const targetColor = pickRandom(COLOR_KEYS, prevRule?.color);
+          const decoyInkColor = pickRandom(COLOR_KEYS, targetColor);
+          const targetSymbol = pickRandom(SYMBOL_KEYS, prevRule?.symbol);
+          const focusCriterion = Math.random() < 0.55 ? 'color' : 'symbol';
+          return {
+            mode: 'stroop',
+            color: targetColor,
+            symbol: targetSymbol,
+            requireNoDefect: true,
+            stroopInk: decoyInkColor,
+            focusCriterion
+          };
+        } else {
+          return {
+            mode: 'double_strict',
+            color: pickRandom(COLOR_KEYS, prevRule?.color),
+            symbol: pickRandom(SYMBOL_KEYS, prevRule?.symbol),
+            requireNoDefect: true,
+            stroopInk: null,
+            focusCriterion: 'both'
+          };
+        }
+      }
+
+      function matchesRule(parcel, rule) {
+        if (!rule) return false;
+        if (parcel.defect !== null) return false; // Браковані коробки завжди ігноруємо!
+
+        if (rule.mode === 'single_color') {
+          return parcel.color === rule.color;
+        }
+        if (rule.mode === 'single_symbol') {
+          return parcel.symbol === rule.symbol;
+        }
+        if (rule.mode === 'double' || rule.mode === 'double_strict') {
+          return parcel.color === rule.color && parcel.symbol === rule.symbol;
+        }
+        if (rule.mode === 'stroop') {
+          if (rule.focusCriterion === 'color') {
+            return parcel.color === rule.color;
+          } else {
+            return parcel.symbol === rule.symbol;
+          }
+        }
+        return false;
+      }
+
+      function createParcel(xPos) {
+        const grade = state.grade;
+        const rule = state.rule;
+        const sizeScale = grade === 1 ? 1.16 : grade === 2 ? 1.06 : 0.96;
+        const baseW = Math.min(118, Math.max(76, state.width * 0.082)) * sizeScale;
+        const baseH = baseW * 0.86;
+
+        // Визначаємо, чи буде посилка цільовою (приблизно 42% цільових, щоб не чекати занадто довго)
+        const makeTarget = Math.random() < 0.44;
+        let color = pickRandom(COLOR_KEYS);
+        let symbol = pickRandom(SYMBOL_KEYS);
+        let defect = null;
+
+        if (makeTarget && rule) {
+          if (rule.mode === 'single_color') {
+            color = rule.color;
+          } else if (rule.mode === 'single_symbol') {
+            symbol = rule.symbol;
+          } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+            color = rule.color;
+            symbol = rule.symbol;
+          } else if (rule.mode === 'stroop') {
+            if (rule.focusCriterion === 'color') {
+              color = rule.color;
+              // Для 4 класу додаємо схожі пастки за символом
+              symbol = Math.random() < 0.5 ? rule.symbol : pickRandom(SYMBOL_KEYS, rule.symbol);
+            } else {
+              symbol = rule.symbol;
+              color = Math.random() < 0.5 ? rule.color : pickRandom(COLOR_KEYS, rule.color);
+            }
+          }
+          defect = null;
+        } else if (rule) {
+          // Генеруємо цікаву пастку або браковану коробку
+          const defectChance = grade === 1 ? 0.16 : grade === 2 ? 0.24 : grade === 3 ? 0.30 : 0.36;
+          if (Math.random() < defectChance) {
+            // Бракована коробка, яка за кольором/символом підходить під правило (перевірка гальмування!)
+            if (rule.color) color = rule.color;
+            if (rule.symbol) symbol = rule.symbol;
+            defect = pickRandom(DEFECT_TYPES);
+          } else {
+            // Звичайна коробка-пастка (не підходить за критерієм)
+            if (rule.mode === 'single_color') {
+              color = pickRandom(COLOR_KEYS, rule.color);
+            } else if (rule.mode === 'single_symbol') {
+              symbol = pickRandom(SYMBOL_KEYS, rule.symbol);
+            } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+              // Напівпастка: правильний колір, але інший символ (або навпаки)
+              if (Math.random() < 0.5) {
+                color = rule.color;
+                symbol = pickRandom(SYMBOL_KEYS, rule.symbol);
+              } else {
+                color = pickRandom(COLOR_KEYS, rule.color);
+                symbol = rule.symbol;
+              }
+            } else if (rule.mode === 'stroop') {
+              if (rule.focusCriterion === 'color') {
+                // Пастка кольору чорнила слова!
+                color = Math.random() < 0.65 ? rule.stroopInk : pickRandom(COLOR_KEYS, rule.color);
+              } else {
+                symbol = pickRandom(SYMBOL_KEYS, rule.symbol);
+              }
+            }
+          }
+        }
+
+        return {
+          id: Math.random().toString(36).slice(2),
+          x: xPos,
+          w: baseW,
+          h: baseH,
+          color,
+          symbol,
+          defect,
+          wobble: 0,
+          shakeTimer: 0,
+          spawnAnim: 0,
+          smokeTimer: 0
+        };
+      }
+
+      // =========================================================================
+      // 6. НАЛАШТУВАННЯ ХВИЛІ ТА ПЕРЕМИКАННЯ РІВНІВ
+      // =========================================================================
+      function applyGradeParams() {
+        const g = state.grade;
+        if (g === 1) {
+          state.beltSpeed = Math.max(75, state.width * 0.062);
+          state.spawnInterval = 2.25;
+          state.cargoGoal = 4;
+          state.ruleSwitchCooldown = 999; // У 1 класі правило стабільне всю хвилю
+        } else if (g === 2) {
+          state.beltSpeed = Math.max(105, state.width * 0.088);
+          state.spawnInterval = 1.75;
+          state.cargoGoal = 5;
+          state.ruleSwitchCooldown = 11.5; // Чергування 2 правил з попередженням
+        } else if (g === 3) {
+          state.beltSpeed = Math.max(138, state.width * 0.118);
+          state.spawnInterval = 1.38;
+          state.cargoGoal = 6;
+          state.ruleSwitchCooldown = 8.5; // Раптове перемикання за сигналом сирени
+        } else {
+          state.beltSpeed = Math.max(165, state.width * 0.142);
+          state.spawnInterval = 1.18;
+          state.cargoGoal = 7;
+          state.ruleSwitchCooldown = 7.5; // Висока динаміка + контроль тиску
+        }
+      }
+
+      function startNewWave(playHorn = false) {
+        applyGradeParams();
+        state.cargoCount = 0;
+        state.rule = generateRule(state.grade, state.rule);
+        state.ruleFlashTimer = 1.2;
+        state.ruleWarningTimer = 0;
+        state.nextRuleQueued = null;
+        state.parcels = [];
+        state.pressure.value = 0.22;
+        state.pressure.overheated = false;
+
+        // Одразу розміщуємо 2 посилки на стрічці, щоб гра почалася без паузи
+        state.parcels.push(createParcel(state.width * 0.34));
+        state.parcels.push(createParcel(state.width * 0.10));
+        state.spawnTimer = state.spawnInterval * 0.6;
+
+        if (playHorn) {
+          sound.playWaveComplete();
+          spawnConfetti(state.width * 0.5, state.height * 0.28, 36);
+        }
+      }
+
+      function triggerRuleSwitch() {
+        const nextRule = generateRule(state.grade, state.rule);
+        state.rule = nextRule;
+        state.ruleFlashTimer = 1.35;
+        state.ruleWarningTimer = 0;
+        state.nextRuleQueued = null;
+        applyGradeParams();
+        sound.playSiren(false);
+        spawnSparks(state.width * 0.5, getBoardRect().y + 18, '#f59e0b', 22);
+      }
+
+      // =========================================================================
+      // 7. ВІЗУАЛЬНІ ЕФЕКТИ (ЧАСТИНКИ, ІСКРИ, КОНФЕТТІ)
+      // =========================================================================
+      function spawnSparks(x, y, color, count = 18) {
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+          const speed = 90 + Math.random() * 210;
+          state.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 60,
+            size: 3 + Math.random() * 4.5,
+            color,
+            life: 0.45 + Math.random() * 0.35,
+            maxLife: 0.8,
+            type: 'spark'
+          });
+        }
+      }
+
+      function spawnConfetti(x, y, count = 28) {
+        const palette = ['#facc15', '#38bdf8', '#4ade80', '#f472b6', '#fb923c', '#a78bfa'];
+        for (let i = 0; i < count; i++) {
+          const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+          const speed = 130 + Math.random() * 260;
+          state.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 6 + Math.random() * 6,
+            color: palette[i % palette.length],
+            rot: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 12,
+            life: 0.85 + Math.random() * 0.55,
+            maxLife: 1.4,
+            type: 'confetti'
+          });
+        }
+      }
+
+      // =========================================================================
+      // 8. ГЕОМЕТРІЯ СЦЕНИ (АДАПТАЦІЯ ПІД ШИРОКИЙ ТА МОБІЛЬНИЙ ЕКРАН)
+      // =========================================================================
+      function getBeltY() {
+        return state.height * 0.77;
+      }
+
+      function getBoardRect() {
+        const w = Math.min(540, Math.max(290, state.width * 0.44));
+        const h = Math.min(136, Math.max(102, state.height * 0.165));
+        return {
+          x: (state.width - w) * 0.5,
+          y: Math.max(62, state.height * 0.085),
+          w,
+          h
+        };
+      }
+
+      function getTrainRect() {
+        const w = Math.min(340, Math.max(210, state.width * 0.25));
+        const h = Math.min(145, Math.max(95, state.height * 0.17));
+        return {
+          x: state.width - w - Math.max(24, state.width * 0.04) + state.trainOffset,
+          y: getBeltY() - h - Math.max(46, state.height * 0.075),
+          w,
+          h
+        };
+      }
+
+      function getOperatorPos() {
+        return {
+          x: Math.max(105, state.width * 0.15),
+          y: getBeltY() - 12
+        };
+      }
+
+      function getValvePos() {
+        const op = getOperatorPos();
+        return {
+          x: op.x + Math.min(155, Math.max(105, state.width * 0.11)),
+          y: getBeltY() - Math.min(145, Math.max(105, state.height * 0.16)),
+          r: Math.min(44, Math.max(34, state.width * 0.028))
+        };
+      }
+
+      // =========================================================================
+      // 9. ОБРОБКА КЛІКІВ ТА ДОТИКІВ (ПОСИЛКИ + КЛАПАН ТИСКУ)
+      // =========================================================================
+      function handlePointerDown(clientX, clientY) {
+        sound.init();
+
+        // 1. Перевірка натискання на клапан охолодження / тиску
+        const valve = getValvePos();
+        const distValve = Math.hypot(clientX - valve.x, clientY - valve.y);
+        if (distValve <= valve.r + 18) {
+          state.pressure.value = Math.max(0.08, state.pressure.value - 0.36);
+          state.pressure.overheated = false;
+          state.pressure.valveSpin += Math.PI * 2;
+          sound.playSteamRelease();
+          spawnSparks(valve.x, valve.y, '#bae6fd', 16);
+          state.operator.mood = 'cool';
+          state.operator.moodTimer = 0.7;
+          return;
+        }
+
+        // 2. Перевірка натискання на посилки на конвеєрі (зверху вниз за z-order)
+        const beltY = getBeltY();
+        for (let i = state.parcels.length - 1; i >= 0; i--) {
+          const p = state.parcels[i];
+          const px = p.x - p.w * 0.5;
+          const py = beltY - p.h - 6;
+          const pad = 12; // Зручний запас для дитячих пальців
+
+          if (
+            clientX >= px - pad &&
+            clientX <= px + p.w + pad &&
+            clientY >= py - pad &&
+            clientY <= py + p.h + pad
+          ) {
+            if (matchesRule(p, state.rule)) {
+              // ВЛУЧНА ДІЯ!
+              sound.playSuccess();
+              state.parcels.splice(i, 1);
+
+              const train = getTrainRect();
+              state.flyingParcels.push({
+                ...p,
+                startX: p.x,
+                startY: py + p.h * 0.5,
+                targetX: train.x + train.w * 0.52,
+                targetY: train.y + train.h * 0.52,
+                progress: 0
+              });
+
+              // Роборука робить рух захвату
+              state.arm.targetX = p.x;
+              state.arm.targetY = py;
+              state.arm.phase = 'reaching';
+              state.arm.timer = 0.28;
+
+              // Оператор радіє
+              state.operator.mood = 'cheer';
+              state.operator.moodTimer = 0.85;
+              state.operator.bounce = 1;
+
+              spawnSparks(p.x, py + p.h * 0.5, '#fde047', 22);
+              spawnConfetti(p.x, py, 14);
+            } else {
+              // ПОСПІШНА ПОМИЛКА — дружнє підбадьорення без штрафів!
+              sound.playBoing();
+              p.shakeTimer = 0.55;
+              state.screenShake = 0.22;
+              state.operator.mood = 'oops';
+              state.operator.moodTimer = 0.95;
+              spawnSparks(p.x, py + p.h * 0.5, '#fb923c', 12);
+            }
+            return;
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        handlePointerDown(e.clientX, e.clientY);
+      });
+
+      // =========================================================================
+      // 10. ОНОВЛЕННЯ ЛОГІКИ (60 FPS)
+      // =========================================================================
+      function update(dt) {
+        state.time += dt;
+
+        // Анімація спалаху табла
+        if (state.ruleFlashTimer > 0) {
+          state.ruleFlashTimer = Math.max(0, state.ruleFlashTimer - dt);
+        }
+
+        // Таймер перемикання правил (для 2, 3, 4 класів)
+        if (state.grade >= 2 && state.trainState === 'parked') {
+          state.ruleSwitchCooldown -= dt;
+
+          // У 2 класі за 2.2 сек до зміни блимає попереджувальний маячок
+          if (state.grade === 2 && state.ruleSwitchCooldown <= 2.2 && state.ruleSwitchCooldown > 0 && state.ruleWarningTimer <= 0) {
+            state.ruleWarningTimer = 2.2;
+            sound.playSiren(true);
+          }
+
+          if (state.ruleWarningTimer > 0) {
+            state.ruleWarningTimer = Math.max(0, state.ruleWarningTimer - dt);
+          }
+
+          if (state.ruleSwitchCooldown <= 0) {
+            triggerRuleSwitch();
+          }
+        }
+
+        // Тиск / перегрів конвеєра (у 4 класі зростає швидше і вимагає натискання клапана)
+        const pressureRate = state.grade === 4 ? 0.068 : state.grade === 3 ? 0.024 : 0.012;
+        state.pressure.value = Math.min(1, state.pressure.value + pressureRate * dt);
+        if (state.pressure.value >= 0.98 && !state.pressure.overheated) {
+          state.pressure.overheated = true;
+          sound.playBoing();
+          // Автоматичний аварійний скид через 1.5 сек, щоб дитина не застрягла
+          setTimeout(() => {
+            if (state.pressure.overheated) {
+              state.pressure.value = 0.35;
+              state.pressure.overheated = false;
+              sound.playSteamRelease();
+            }
+          }, 1400);
+        }
+        state.pressure.valveSpin *= Math.pow(0.05, dt);
+
+        // Швидкість конвеєра (трохи сповільнюється при перегріві)
+        const activeSpeed = state.pressure.overheated ? state.beltSpeed * 0.45 : state.beltSpeed;
+        state.beltOffset = (state.beltOffset + activeSpeed * dt) % 64;
+
+        // Генерація нових посилок
+        state.spawnTimer -= dt;
+        if (state.spawnTimer <= 0 && state.trainState === 'parked') {
+          const leftmost = state.parcels.reduce((minX, p) => Math.min(minX, p.x), state.width);
+          if (leftmost > 110) {
+            state.parcels.push(createParcel(-70));
+            state.spawnTimer = state.spawnInterval;
+          } else {
+            state.spawnTimer = 0.25;
+          }
+        }
+
+        // Рух посилок на стрічці
+        for (let i = state.parcels.length - 1; i >= 0; i--) {
+          const p = state.parcels[i];
+          p.x += activeSpeed * dt;
+          p.spawnAnim = Math.min(1, p.spawnAnim + dt * 4);
+          if (p.shakeTimer > 0) p.shakeTimer = Math.max(0, p.shakeTimer - dt);
+
+          // Димок для бракованих коробок із дефектом 'smoke'
+          if (p.defect === 'smoke') {
+            p.smokeTimer -= dt;
+            if (p.smokeTimer <= 0) {
+              p.smokeTimer = 0.16;
+              state.particles.push({
+                x: p.x + (Math.random() - 0.5) * 20,
+                y: getBeltY() - p.h - 8,
+                vx: (Math.random() - 0.5) * 18,
+                vy: -35 - Math.random() * 25,
+                size: 6 + Math.random() * 6,
+                color: 'rgba(148, 163, 184, 0.7)',
+                life: 0.75,
+                maxLife: 0.75,
+                type: 'smoke'
+              });
+            }
+          }
+
+          // Якщо посилка доїхала до кінця стрічки
+          if (p.x > state.width + 110) {
+            state.parcels.splice(i, 1);
+          }
+        }
+
+        // Політ відібраних посилок у вагон потяга
+        for (let i = state.flyingParcels.length - 1; i >= 0; i--) {
+          const fp = state.flyingParcels[i];
+          fp.progress += dt * 2.6;
+          if (fp.progress >= 1) {
+            state.flyingParcels.splice(i, 1);
+            state.cargoCount++;
+            spawnSparks(fp.targetX, fp.targetY, '#4ade80', 16);
+
+            // Якщо вагон заповнений — відправляємо потяг і починаємо нову хвилю!
+            if (state.cargoCount >= state.cargoGoal && state.trainState === 'parked') {
+              state.trainState = 'departing';
+              state.waveIndex++;
+              sound.playWaveComplete();
+              spawnConfetti(state.width * 0.5, state.height * 0.35, 45);
+            }
+          }
+        }
+
+        // Анімація вантажного потяга на задньому плані
+        if (state.trainState === 'departing') {
+          state.trainOffset += state.width * 0.65 * dt;
+          if (state.trainOffset > state.width * 0.55) {
+            state.trainState = 'arriving';
+            state.trainOffset = -state.width * 0.45;
+            state.cargoCount = 0;
+            state.rule = generateRule(state.grade, state.rule);
+            state.ruleFlashTimer = 1.2;
+            applyGradeParams();
+          }
+        } else if (state.trainState === 'arriving') {
+          state.trainOffset += (0 - state.trainOffset) * Math.min(1, dt * 6);
+          if (Math.abs(state.trainOffset) < 2) {
+            state.trainOffset = 0;
+            state.trainState = 'parked';
+          }
+        }
+
+        // Анімація маніпулятора
+        const restX = state.width * 0.54;
+        const restY = getBeltY() - 195;
+        if (state.arm.phase === 'reaching') {
+          state.arm.x += (state.arm.targetX - state.arm.x) * Math.min(1, dt * 18);
+          state.arm.y += (state.arm.targetY - state.arm.y) * Math.min(1, dt * 18);
+          state.arm.timer -= dt;
+          if (state.arm.timer <= 0) {
+            state.arm.phase = 'idle';
+          }
+        } else {
+          state.arm.x += (restX - state.arm.x) * Math.min(1, dt * 7);
+          state.arm.y += (restY + Math.sin(state.time * 2.4) * 6 - state.arm.y) * Math.min(1, dt * 7);
+        }
+
+        // Анімація персонажа-оператора
+        if (state.operator.moodTimer > 0) {
+          state.operator.moodTimer -= dt;
+          if (state.operator.moodTimer <= 0) {
+            state.operator.mood = 'happy';
+          }
+        }
+        if (state.operator.bounce > 0) {
+          state.operator.bounce = Math.max(0, state.operator.bounce - dt * 2.5);
+        }
+        state.operator.blinkTimer -= dt;
+        if (state.operator.blinkTimer <= 0) {
+          if (!state.operator.isBlinking) {
+            state.operator.isBlinking = true;
+            state.operator.blinkTimer = 0.14;
+          } else {
+            state.operator.isBlinking = false;
+            state.operator.blinkTimer = 2.4 + Math.random() * 2.2;
+          }
+        }
+
+        // Оновлення частинок
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const pt = state.particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          if (pt.type !== 'smoke') {
+            pt.vy += 340 * dt;
+          }
+          if (pt.rot !== undefined) {
+            pt.rot += pt.vRot * dt;
+          }
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            state.particles.splice(i, 1);
+          }
+        }
+
+        if (state.screenShake > 0) {
+          state.screenShake = Math.max(0, state.screenShake - dt);
+        }
+      }
+
+      // =========================================================================
+      // 11. МАЛЮВАННЯ ВСІХ ЕЛЕМЕНТІВ СЦЕНИ (НАСИЧЕНА ВЕКТОРНА ГРАФІКА)
+      // =========================================================================
+      function roundRectPath(c, x, y, w, h, r) {
+        const radius = Math.min(r, w * 0.5, h * 0.5);
+        c.beginPath();
+        c.moveTo(x + radius, y);
+        c.arcTo(x + w, y, x + w, y + h, radius);
+        c.arcTo(x + w, y + h, x, y + h, radius);
+        c.arcTo(x, y + h, x, y, radius);
+        c.arcTo(x, y, x + w, y, radius);
+        c.closePath();
+      }
+
+      function drawSymbol(c, type, cx, cy, size, fill, stroke = '#0f172a') {
+        c.save();
+        c.translate(cx, cy);
+        c.fillStyle = fill;
+        c.strokeStyle = stroke;
+        c.lineWidth = Math.max(2, size * 0.11);
+        c.lineJoin = 'round';
+
+        if (type === 'star') {
+          c.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? size : size * 0.46;
+            const a = (Math.PI * i) / 5 - Math.PI / 2;
+            if (i === 0) c.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          c.closePath();
+          c.fill();
+          c.stroke();
+        } else if (type === 'circle') {
+          c.beginPath();
+          c.arc(0, 0, size * 0.84, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+        } else if (type === 'triangle') {
+          c.beginPath();
+          c.moveTo(0, -size * 0.92);
+          c.lineTo(size * 0.88, size * 0.72);
+          c.lineTo(-size * 0.88, size * 0.72);
+          c.closePath();
+          c.fill();
+          c.stroke();
+        } else if (type === 'bolt') {
+          c.beginPath();
+          c.moveTo(size * 0.18, -size * 0.95);
+          c.lineTo(-size * 0.55, size * 0.08);
+          c.lineTo(-size * 0.05, size * 0.08);
+          c.lineTo(-size * 0.22, size * 0.95);
+          c.lineTo(size * 0.58, -size * 0.08);
+          c.lineTo(size * 0.08, -size * 0.08);
+          c.closePath();
+          c.fill();
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      function drawWorkshopBackground() {
+        const w = state.width;
+        const h = state.height;
+
+        // Теплий індустріально-казковий фон цеху
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bgGrad.addColorStop(0, '#1e293b');
+        bgGrad.addColorStop(0.55, '#273549');
+        bgGrad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Великі панорамні вікна цеху з небом на задньому плані
+        const winCount = 3;
+        const winGap = w * 0.04;
+        const winW = (w - winGap * (winCount + 1)) / winCount;
+        const winH = h * 0.34;
+        const winY = h * 0.14;
+
+        for (let i = 0; i < winCount; i++) {
+          const wx = winGap + i * (winW + winGap);
+          const skyGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
+          skyGrad.addColorStop(0, '#38bdf8');
+          skyGrad.addColorStop(1, '#bae6fd');
+
+          ctx.save();
+          roundRectPath(ctx, wx, winY, winW, winH, 16);
+          ctx.fillStyle = skyGrad;
+          ctx.fill();
+
+          // Пухнасті хмаринки за вікном
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+          const cloudShift = ((state.time * 12 + i * 90) % (winW + 120)) - 60;
+          ctx.beginPath();
+          ctx.arc(wx + cloudShift, winY + winH * 0.35, 22, 0, Math.PI * 2);
+          ctx.arc(wx + cloudShift + 20, winY + winH * 0.32, 26, 0, Math.PI * 2);
+          ctx.arc(wx + cloudShift + 42, winY + winH * 0.37, 19, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Палітурки рами вікна
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(wx + winW * 0.5, winY);
+          ctx.lineTo(wx + winW * 0.5, winY + winH);
+          ctx.moveTo(wx, winY + winH * 0.55);
+          ctx.lineTo(wx + winW, winY + winH * 0.55);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Металеві балки стелі та підвісні світильники
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, 58);
+
+        const lampPositions = [w * 0.2, w * 0.8];
+        lampPositions.forEach((lx) => {
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(lx, 0);
+          ctx.lineTo(lx, 44);
+          ctx.stroke();
+
+          // Конус теплого світла
+          const cone = ctx.createLinearGradient(lx, 44, lx, h * 0.75);
+          cone.addColorStop(0, 'rgba(254, 240, 138, 0.16)');
+          cone.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          ctx.fillStyle = cone;
+          ctx.beginPath();
+          ctx.moveTo(lx - 26, 48);
+          ctx.lineTo(lx + 26, 48);
+          ctx.lineTo(lx + 150, h * 0.75);
+          ctx.lineTo(lx - 150, h * 0.75);
+          ctx.closePath();
+          ctx.fill();
+
+          // Плафон лампи
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(lx, 48, 26, Math.PI, 0);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(lx, 50, 11, 0, Math.PI);
+          ctx.fill();
+        });
+      }
+
+      function drawCargoTrain() {
+        const tr = getTrainRect();
+        ctx.save();
+
+        // Рейки на платформі
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(tr.x - 40, tr.y + tr.h + 10, tr.w + 90, 8);
+
+        // Тінь під вагоном
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        roundRectPath(ctx, tr.x + 8, tr.y + tr.h + 6, tr.w - 16, 12, 6);
+        ctx.fill();
+
+        // Колеса вагона
+        const wheelPositions = [tr.x + tr.w * 0.2, tr.x + tr.w * 0.8];
+        wheelPositions.forEach((wx) => {
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(wx, tr.y + tr.h + 2, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(wx, tr.y + tr.h + 2, 5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Корпус вантажного вагона-експреса
+        roundRectPath(ctx, tr.x, tr.y, tr.w, tr.h - 6, 18);
+        const bodyGrad = ctx.createLinearGradient(tr.x, tr.y, tr.x, tr.y + tr.h);
+        bodyGrad.addColorStop(0, '#0284c7');
+        bodyGrad.addColorStop(1, '#0369a1');
+        ctx.fillStyle = bodyGrad;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.stroke();
+
+        // Дах вагона
+        roundRectPath(ctx, tr.x - 6, tr.y - 8, tr.w + 12, 18, 9);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+
+        // Відкритий вантажний відсік із візуальною прогрес-шкалою (слоти для посилок)
+        const bayX = tr.x + 16;
+        const bayY = tr.y + 22;
+        const bayW = tr.w - 32;
+        const bayH = tr.h - 42;
+
+        roundRectPath(ctx, bayX, bayY, bayW, bayH, 12);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.strokeStyle = '#0ea5e9';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Слоти завантаження (без цифр і слів — чиста візуальна прогресія!)
+        const goal = state.cargoGoal;
+        const gap = 6;
+        const slotW = (bayW - gap * (goal + 1)) / goal;
+        const slotH = bayH - 16;
+
+        for (let i = 0; i < goal; i++) {
+          const sx = bayX + gap + i * (slotW + gap);
+          const sy = bayY + 8;
+          const filled = i < state.cargoCount;
+
+          roundRectPath(ctx, sx, sy, slotW, slotH, 6);
+          if (filled) {
+            const fillGrad = ctx.createLinearGradient(sx, sy, sx, sy + slotH);
+            fillGrad.addColorStop(0, '#4ade80');
+            fillGrad.addColorStop(1, '#16a34a');
+            ctx.fillStyle = fillGrad;
+            ctx.fill();
+            ctx.strokeStyle = '#bbf7d0';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawRuleBoard() {
+        const b = getBoardRect();
+        const rule = state.rule;
+        if (!rule) return;
+
+        const langDict = I18N[state.lang];
+        ctx.save();
+
+        // Підвіси табло до стелі
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(b.x + 42, 0);
+        ctx.lineTo(b.x + 42, b.y);
+        ctx.moveTo(b.x + b.w - 42, 0);
+        ctx.lineTo(b.x + b.w - 42, b.y);
+        ctx.stroke();
+
+        // Сигнальні маячки по боках табло
+        const isFlashing = state.ruleFlashTimer > 0 || state.ruleWarningTimer > 0;
+        const beaconPulse = isFlashing ? 0.5 + 0.5 * Math.sin(state.time * 24) : 0.15;
+        const beaconColor = state.ruleFlashTimer > 0 ? '#ef4444' : '#f59e0b';
+
+        [b.x + 22, b.x + b.w - 22].forEach((bx) => {
+          ctx.fillStyle = beaconColor;
+          ctx.globalAlpha = 0.35 + beaconPulse * 0.65;
+          ctx.beginPath();
+          ctx.arc(bx, b.y - 6, 13, Math.PI, 0);
+          ctx.fill();
+
+          if (isFlashing) {
+            ctx.beginPath();
+            ctx.arc(bx, b.y - 10, 26 * beaconPulse, 0, Math.PI * 2);
+            ctx.fillStyle = beaconColor;
+            ctx.globalAlpha = 0.28;
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        });
+
+        // Корпус світлового табло
+        roundRectPath(ctx, b.x, b.y, b.w, b.h, 22);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        ctx.lineWidth = isFlashing ? 5 : 3.5;
+        ctx.strokeStyle = isFlashing ? '#fbbf24' : '#38bdf8';
+        ctx.stroke();
+
+        // Внутрішній екран
+        roundRectPath(ctx, b.x + 8, b.y + 8, b.w - 16, b.h - 16, 16);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+
+        const cx = b.x + b.w * 0.5;
+        const cy = b.y + b.h * 0.5;
+
+        // Відображення правила залежно від режиму класу
+        if (rule.mode === 'single_color') {
+          const cDef = COLOR_DEFS[rule.color];
+          const label = langDict.colors[rule.color];
+
+          // Кольоровий зразок-індикатор зліва
+          roundRectPath(ctx, b.x + 26, cy - 26, 52, 52, 14);
+          ctx.fillStyle = cDef.main;
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+
+          ctx.fillStyle = cDef.light;
+          ctx.font = `900 ${Math.round(b.h * 0.31)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx + 26, cy + 2);
+        } else if (rule.mode === 'single_symbol') {
+          const label = langDict.symbols[rule.symbol];
+
+          // Іконка символу зліва
+          roundRectPath(ctx, b.x + 26, cy - 26, 52, 52, 14);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          drawSymbol(ctx, rule.symbol, b.x + 52, cy, 18, '#f8fafc', '#0f172a');
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = `900 ${Math.round(b.h * 0.29)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx + 28, cy + 2);
+        } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+          const cDef = COLOR_DEFS[rule.color];
+          const colorText = langDict.colors[rule.color];
+          const symText = langDict.symbols[rule.symbol];
+
+          const topY = rule.mode === 'double_strict' ? cy - b.h * 0.14 : cy;
+
+          // Зразок кольору та іконка символу по краях
+          roundRectPath(ctx, b.x + 20, topY - 21, 42, 42, 11);
+          ctx.fillStyle = cDef.main;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          roundRectPath(ctx, b.x + b.w - 62, topY - 21, 42, 42, 11);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          drawSymbol(ctx, rule.symbol, b.x + b.w - 41, topY, 15, '#f8fafc', '#0f172a');
+
+          ctx.fillStyle = cDef.light;
+          ctx.font = `900 ${Math.round(b.h * 0.22)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${colorText} + ${symText}`, cx, topY + 1);
+
+          if (rule.mode === 'double_strict') {
+            // Додатковий чіткий бейдж «БЕЗ БРАКУ» у 4 класі
+            const badgeW = b.w * 0.44;
+            const badgeH = b.h * 0.24;
+            roundRectPath(ctx, cx - badgeW * 0.5, b.y + b.h - badgeH - 13, badgeW, badgeH, 8);
+            ctx.fillStyle = '#065f46';
+            ctx.fill();
+            ctx.strokeStyle = '#34d399';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#a7f3d0';
+            ctx.font = `800 ${Math.round(b.h * 0.15)}px 'Segoe UI', sans-serif`;
+            ctx.fillText(langDict.noDefect, cx, b.y + b.h - badgeH * 0.5 - 12);
+          }
+        } else if (rule.mode === 'stroop') {
+          // Струп-завдання для 4 класу:
+          // Зверху — критерій («ЗА КОЛЬОРОМ» або «ЗА СИМВОЛОМ»),
+          // У центрі — слово кольору написане ІНШИМ кольором чорнила + символ!
+          const criterionText = rule.focusCriterion === 'color' ? langDict.byColor : langDict.bySymbol;
+          const badgeW = b.w * 0.52;
+          const badgeH = b.h * 0.25;
+
+          roundRectPath(ctx, cx - badgeW * 0.5, b.y + 13, badgeW, badgeH, 9);
+          ctx.fillStyle = rule.focusCriterion === 'color' ? '#1d4ed8' : '#7e22ce';
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `900 ${Math.round(b.h * 0.155)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(criterionText, cx, b.y + 13 + badgeH * 0.5 + 1);
+
+          const mainY = cy + b.h * 0.14;
+          const wordText = langDict.colors[rule.color];
+          const inkColor = COLOR_DEFS[rule.stroopInk].light;
+
+          // Слово кольору з конфліктним кольором шрифту
+          ctx.fillStyle = inkColor;
+          ctx.font = `900 ${Math.round(b.h * 0.26)}px 'Segoe UI', sans-serif`;
+          ctx.fillText(wordText, cx - 34, mainY);
+
+          // Іконка символу поруч
+          roundRectPath(ctx, b.x + b.w - 72, mainY - 21, 42, 42, 11);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          drawSymbol(ctx, rule.symbol, b.x + b.w - 51, mainY, 15, '#f8fafc', '#0f172a');
+        }
+
+        ctx.restore();
+      }
+
+      function drawOperatorCharacter() {
+        const pos = getOperatorPos();
+        const op = state.operator;
+        const bounceY = Math.sin(op.bounce * Math.PI) * 26;
+        const idleBreath = Math.sin(state.time * 3.2) * 3;
+        const y = pos.y - bounceY + idleBreath;
+        const x = pos.x;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Тіло в яскравому комбінезоні оператора
+        roundRectPath(ctx, -34, -84, 68, 76, 22);
+        const suitGrad = ctx.createLinearGradient(0, -84, 0, -8);
+        suitGrad.addColorStop(0, '#f97316');
+        suitGrad.addColorStop(1, '#ea580c');
+        ctx.fillStyle = suitGrad;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#9a3412';
+        ctx.stroke();
+
+        // Світловідбивні смуги на формі
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-32, -52, 64, 8);
+        ctx.fillRect(-18, -82, 8, 32);
+        ctx.fillRect(10, -82, 8, 32);
+
+        // Руки персонажа (анімовані залежно від настрою)
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+
+        if (op.mood === 'cheer') {
+          // Радісно підняті руки вгору!
+          ctx.beginPath();
+          ctx.moveTo(-30, -68);
+          ctx.lineTo(-56, -112);
+          ctx.moveTo(30, -68);
+          ctx.lineTo(56, -112);
+          ctx.stroke();
+
+          // Рукавички
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(-56, -114, 9, 0, Math.PI * 2);
+          ctx.arc(56, -114, 9, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (op.mood === 'oops') {
+          // Дружнє почухування потилиці
+          ctx.beginPath();
+          ctx.moveTo(-30, -68);
+          ctx.lineTo(-46, -38);
+          ctx.moveTo(30, -68);
+          ctx.lineTo(44, -116);
+          ctx.lineTo(24, -134);
+          ctx.stroke();
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(-46, -36, 9, 0, Math.PI * 2);
+          ctx.arc(22, -135, 9, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Звичайна поза біля пульта
+          ctx.beginPath();
+          ctx.moveTo(-30, -68);
+          ctx.lineTo(-48, -38);
+          ctx.moveTo(30, -68);
+          ctx.lineTo(48, -42);
+          ctx.stroke();
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(-48, -36, 9, 0, Math.PI * 2);
+          ctx.arc(48, -40, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Голова персонажа
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(0, -114, 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#d97706';
+        ctx.stroke();
+
+        // Захисна каска / кепка диспетчера
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.arc(0, -120, 31, Math.PI, 0);
+        ctx.fill();
+        roundRectPath(ctx, -6, -124, 42, 9, 4);
+        ctx.fillStyle = '#0369a1';
+        ctx.fill();
+
+        // Великі навушники оператора
+        ctx.fillStyle = '#1e293b';
+        roundRectPath(ctx, -37, -128, 12, 26, 6);
+        ctx.fill();
+        roundRectPath(ctx, 25, -128, 12, 26, 6);
+        ctx.fill();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(-31, -115, 4, 0, Math.PI * 2);
+        ctx.arc(31, -115, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Очі та посмішка
+        if (op.isBlinking) {
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-14, -113);
+          ctx.lineTo(-6, -113);
+          ctx.moveTo(6, -113);
+          ctx.lineTo(14, -113);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(-10, -113, 4, 0, Math.PI * 2);
+          ctx.arc(10, -113, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-8.5, -114.5, 1.5, 0, Math.PI * 2);
+          ctx.arc(11.5, -114.5, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Рум'янець
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+        ctx.beginPath();
+        ctx.arc(-17, -105, 5, 0, Math.PI * 2);
+        ctx.arc(17, -105, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Усмішка (завжди дружня!)
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (op.mood === 'cheer') {
+          ctx.arc(0, -104, 11, 0.1 * Math.PI, 0.9 * Math.PI);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fill();
+        } else if (op.mood === 'oops') {
+          ctx.arc(0, -100, 8, 0.15 * Math.PI, 0.85 * Math.PI);
+        } else {
+          ctx.arc(0, -104, 9, 0.15 * Math.PI, 0.85 * Math.PI);
+        }
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawPressureValve() {
+        const v = getValvePos();
+        const pVal = state.pressure.value;
+        const isDanger = pVal > 0.65;
+
+        ctx.save();
+
+        // Труба від конвеєра до манометра і клапана
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(v.x, getBeltY());
+        ctx.lineTo(v.x, v.y);
+        ctx.stroke();
+
+        // Манометр над клапаном
+        const gaugeY = v.y - v.r - 36;
+        const gaugeR = 26;
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(v.x, gaugeY, gaugeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = isDanger ? '#f97316' : '#94a3b8';
+        ctx.stroke();
+
+        // Кольорова шкала манометра (зелена -> жовта -> помаранчева)
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(v.x, gaugeY, gaugeR - 7, Math.PI * 0.8, Math.PI * 1.45);
+        ctx.strokeStyle = '#22c55e';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(v.x, gaugeY, gaugeR - 7, Math.PI * 1.45, Math.PI * 1.85);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(v.x, gaugeY, gaugeR - 7, Math.PI * 1.85, Math.PI * 2.2);
+        ctx.strokeStyle = '#ef4444';
+        ctx.stroke();
+
+        // Стрілка манометра
+        const needleAngle = Math.PI * 0.8 + pVal * Math.PI * 1.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(v.x, gaugeY);
+        ctx.lineTo(
+          v.x + Math.cos(needleAngle) * (gaugeR - 6),
+          gaugeY + Math.sin(needleAngle) * (gaugeR - 6)
+        );
+        ctx.stroke();
+
+        // Інтерактивний червоний штурвал-клапан (пульсує, коли тиск високий!)
+        const pulse = isDanger ? 1 + 0.1 * Math.sin(state.time * 16) : 1;
+        ctx.translate(v.x, v.y);
+        ctx.scale(pulse, pulse);
+        ctx.rotate(state.pressure.valveSpin);
+
+        if (isDanger) {
+          ctx.beginPath();
+          ctx.arc(0, 0, v.r + 10, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.32)';
+          ctx.fill();
+        }
+
+        // Спиці штурвала
+        ctx.strokeStyle = isDanger ? '#fb923c' : '#ef4444';
+        ctx.lineWidth = 7;
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * i) / 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * -v.r, Math.sin(a) * -v.r);
+          ctx.lineTo(Math.cos(a) * v.r, Math.sin(a) * v.r);
+          ctx.stroke();
+        }
+
+        // Обід штурвала
+        ctx.beginPath();
+        ctx.arc(0, 0, v.r, 0, Math.PI * 2);
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = isDanger ? '#f97316' : '#dc2626';
+        ctx.stroke();
+
+        // Центральна гайка
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawRoboticArm() {
+        const arm = state.arm;
+        const baseX = state.width * 0.54;
+        const baseY = 58;
+
+        ctx.save();
+        // Кріплення до верхньої балки
+        roundRectPath(ctx, baseX - 28, baseY - 6, 56, 22, 8);
+        ctx.fillStyle = '#334155';
+        ctx.fill();
+
+        // Ліктьовий суглоб
+        const midX = (baseX + arm.x) * 0.5 + 32;
+        const midY = (baseY + arm.y) * 0.5;
+
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY + 12);
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(arm.x, arm.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        // Суглоб
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(midX, midY, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(midX, midY, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Захват маніпулятора
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(arm.x - 16, arm.y + 18);
+        ctx.lineTo(arm.x - 10, arm.y);
+        ctx.lineTo(arm.x + 10, arm.y);
+        ctx.lineTo(arm.x + 16, arm.y + 18);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawParcel(p, centerX, centerY, scale = 1) {
+        const cDef = COLOR_DEFS[p.color];
+        const w = p.w * scale;
+        const h = p.h * scale;
+        const shakeX = p.shakeTimer > 0 ? Math.sin(p.shakeTimer * 55) * 9 : 0;
+
+        ctx.save();
+        ctx.translate(centerX + shakeX, centerY);
+
+        // Тінь посилки на стрічці
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        roundRectPath(ctx, -w * 0.48, h * 0.42, w * 0.96, 12, 6);
+        ctx.fill();
+
+        // Форма коробки (якщо брак 'crushed' — коробка зім'ята і скошена)
+        ctx.beginPath();
+        if (p.defect === 'crushed') {
+          ctx.moveTo(-w * 0.5, -h * 0.5);
+          ctx.lineTo(w * 0.22, -h * 0.5);
+          ctx.lineTo(w * 0.54, -h * 0.14); // Зім'ятий правий верхній кут!
+          ctx.lineTo(w * 0.44, h * 0.5);
+          ctx.lineTo(-w * 0.5, h * 0.5);
+          ctx.closePath();
+        } else {
+          roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 14);
+        }
+
+        const boxGrad = ctx.createLinearGradient(0, -h * 0.5, 0, h * 0.5);
+        boxGrad.addColorStop(0, cDef.light);
+        boxGrad.addColorStop(0.25, cDef.main);
+        boxGrad.addColorStop(1, cDef.dark);
+        ctx.fillStyle = boxGrad;
+        ctx.fill();
+
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+
+        // Пакувальна стрічка / скотч зверху
+        if (p.defect === 'tape') {
+          // Брак: відклеєний, покручений скотч стирчить убік
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.45, -h * 0.34);
+          ctx.lineTo(w * 0.15, -h * 0.34);
+          ctx.quadraticCurveTo(w * 0.48, -h * 0.68, w * 0.62, -h * 0.42);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = cDef.ribbon;
+          ctx.globalAlpha = 0.55;
+          ctx.fillRect(-w * 0.11, -h * 0.48, w * 0.22, h * 0.96);
+          ctx.globalAlpha = 1;
+        }
+
+        // Біла наліпка із символом у центрі коробки
+        const badgeR = Math.min(w, h) * 0.31;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 2, badgeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#1e293b';
+        ctx.stroke();
+
+        drawSymbol(ctx, p.symbol, 0, 2, badgeR * 0.68, cDef.main, '#0f172a');
+
+        // Візуальні ознаки інших видів браку
+        if (p.defect === 'hole') {
+          // Велика чорна дірка з рваними краями на коробці
+          ctx.fillStyle = '#090d16';
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.38, h * 0.05);
+          ctx.lineTo(-w * 0.18, -h * 0.08);
+          ctx.lineTo(-w * 0.12, h * 0.22);
+          ctx.lineTo(-w * 0.32, h * 0.34);
+          ctx.lineTo(-w * 0.44, h * 0.20);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        if (p.defect === 'crushed') {
+          // Лінії згину на зім'ятому куті
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(w * 0.22, -h * 0.5);
+          ctx.lineTo(w * 0.24, -h * 0.16);
+          ctx.lineTo(w * 0.54, -h * 0.14);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawConveyorBelt() {
+        const w = state.width;
+        const h = state.height;
+        const beltY = getBeltY();
+        const beltH = 54;
+
+        ctx.save();
+
+        // Опорні ноги конвеєра до підлоги
+        const legCount = Math.max(4, Math.floor(w / 240));
+        for (let i = 0; i <= legCount; i++) {
+          const lx = (w / legCount) * i;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(lx - 14, beltY + beltH - 4, 28, h - beltY);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(lx - 6, beltY + beltH - 4, 12, h - beltY);
+        }
+
+        // Підлога цеху
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(0, h - 26, w, 26);
+        // Жовто-чорна розмітка безпеки на підлозі
+        for (let sx = -40; sx < w + 40; sx += 48) {
+          ctx.fillStyle = '#eab308';
+          ctx.beginPath();
+          ctx.moveTo(sx, h - 26);
+          ctx.lineTo(sx + 24, h - 26);
+          ctx.lineTo(sx + 10, h);
+          ctx.lineTo(sx - 14, h);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Корпус конвеєрної стрічки
+        const beltGrad = ctx.createLinearGradient(0, beltY, 0, beltY + beltH);
+        beltGrad.addColorStop(0, '#475569');
+        beltGrad.addColorStop(0.5, '#334155');
+        beltGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = beltGrad;
+        ctx.fillRect(0, beltY, w, beltH);
+
+        // Верхня гумова доріжка з рухомими шевронами
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, beltY - 6, w, 12);
+
+        ctx.fillStyle = '#38bdf8';
+        for (let rx = -64 + state.beltOffset; rx < w + 64; rx += 64) {
+          ctx.beginPath();
+          ctx.moveTo(rx, beltY - 4);
+          ctx.lineTo(rx + 14, beltY - 4);
+          ctx.lineTo(rx + 20, beltY);
+          ctx.lineTo(rx + 14, beltY + 4);
+          ctx.lineTo(rx, beltY + 4);
+          ctx.lineTo(rx + 6, beltY);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Обертові ролики всередині конвеєра
+        const rollerSpacing = 64;
+        const angle = (state.beltOffset / rollerSpacing) * Math.PI * 2;
+        for (let cx = 32; cx < w; cx += rollerSpacing) {
+          const cy = beltY + beltH * 0.5 + 3;
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#0f172a';
+          ctx.stroke();
+
+          // Спиця ролика для наочності обертання
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * -11, cy + Math.sin(angle) * -11);
+          ctx.lineTo(cx + Math.cos(angle) * 11, cy + Math.sin(angle) * 11);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawParticles() {
+        state.particles.forEach((pt) => {
+          const alpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(pt.x, pt.y);
+          if (pt.rot !== undefined) ctx.rotate(pt.rot);
+          ctx.fillStyle = pt.color;
+
+          if (pt.type === 'confetti') {
+            ctx.fillRect(-pt.size * 0.5, -pt.size * 0.3, pt.size, pt.size * 0.6);
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+      }
+
+      function render() {
+        ctx.save();
+        if (state.screenShake > 0) {
+          const mag = state.screenShake * 24;
+          ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        }
+
+        drawWorkshopBackground();
+        drawCargoTrain();
+        drawRoboticArm();
+        drawRuleBoard();
+        drawPressureValve();
+        drawOperatorCharacter();
+        drawConveyorBelt();
+
+        // Посилки на конвеєрі
+        const beltY = getBeltY();
+        state.parcels.forEach((p) => {
+          const scale = 0.75 + 0.25 * p.spawnAnim;
+          drawParcel(p, p.x, beltY - p.h * 0.5 - 6, scale);
+        });
+
+        // Посилки, що летять у вагон потяга
+        state.flyingParcels.forEach((fp) => {
+          const t = fp.progress;
+          const ease = 1 - Math.pow(1 - t, 3);
+          const curX = fp.startX + (fp.targetX - fp.startX) * ease;
+          const arcLift = Math.sin(t * Math.PI) * 130;
+          const curY = fp.startY + (fp.targetY - fp.startY) * ease - arcLift;
+          const scale = 1 - 0.48 * ease;
+          drawParcel(fp, curX, curY, scale);
+        });
+
+        drawParticles();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 12. ГОЛОВНИЙ ЦИКЛ 60 FPS ТА UI-КНОПКИ
+      // =========================================================================
+      function loop(timestamp) {
+        if (!state.lastTimestamp) state.lastTimestamp = timestamp;
+        const dt = Math.min(0.05, (timestamp - state.lastTimestamp) / 1000);
+        state.lastTimestamp = timestamp;
+
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      function handleResize() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(state.width * state.dpr);
+        canvas.height = Math.floor(state.height * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        applyGradeParams();
+      }
+
+      function updateUITexts() {
+        const dict = I18N[state.lang];
+        document.getElementById('btn-g1').textContent = dict.grades[0];
+        document.getElementById('btn-g2').textContent = dict.grades[1];
+        document.getElementById('btn-g3').textContent = dict.grades[2];
+        document.getElementById('btn-g4').textContent = dict.grades[3];
+        document.getElementById('btn-next').textContent = dict.next;
+        document.getElementById('btn-lang').textContent = dict.lang;
+      }
+
+      // Перемикання рівнів складності (1–4 класи)
+      document.querySelectorAll('#grade-buttons .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          sound.init();
+          document.querySelectorAll('#grade-buttons .pill-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.grade = Number(btn.dataset.grade);
+          startNewWave(false);
+          sound.playSiren(true);
+        });
+      });
+
+      // Кнопка «Далі» / «Дальше» — миттєвий перехід до нової хвилі/правила
+      document.getElementById('btn-next').addEventListener('click', () => {
+        sound.init();
+        startNewWave(true);
+      });
+
+      // Кнопка перемикання мови (УКР / РУС)
+      document.getElementById('btn-lang').addEventListener('click', () => {
+        sound.init();
+        state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+        updateUITexts();
+        sound.playSiren(true);
+      });
+
+      // Кнопка ввімкнення/вимкнення звуку
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        sound.enabled = !sound.enabled;
+        if (sound.enabled) sound.init();
+        document.getElementById('icon-sound-on').style.display = sound.enabled ? 'block' : 'none';
+        document.getElementById('icon-sound-off').style.display = sound.enabled ? 'none' : 'block';
+      });
+
+      window.addEventListener('resize', handleResize);
+
+      // Старт гри після завантаження сторінки
+      window.onload = function () {
+        handleResize();
+        updateUITexts();
+        startNewWave(false);
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>
