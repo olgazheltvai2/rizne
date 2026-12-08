@@ -1,0 +1,2113 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Восьминіг-регулювальник</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #041c2c;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    /* Підводна панель керування без жодних білих прямокутників */
+    .ocean-hud {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 20;
+      gap: 8px;
+    }
+
+    .hud-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .coral-btn {
+      appearance: none;
+      border: 2.5px solid #2dd4bf;
+      background: linear-gradient(145deg, rgba(8, 51, 68, 0.88), rgba(15, 23, 42, 0.92));
+      color: #ccfbf1;
+      font-weight: 800;
+      font-size: clamp(12px, 1.25vw, 15px);
+      padding: 8px 14px;
+      border-radius: 18px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(94, 234, 212, 0.35);
+      transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+      letter-spacing: 0.4px;
+    }
+
+    .coral-btn:hover {
+      transform: translateY(-2px);
+      border-color: #fde047;
+      box-shadow: 0 6px 18px rgba(45, 212, 191, 0.35);
+    }
+
+    .coral-btn:active {
+      transform: scale(0.95);
+    }
+
+    .coral-btn.active {
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      border-color: #fef08a;
+      color: #fffbeb;
+      box-shadow: 0 0 20px rgba(249, 115, 22, 0.65), inset 0 1px 0 rgba(254, 240, 138, 0.6);
+    }
+
+    .coral-btn.btn-next {
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      border-color: #7dd3fc;
+      color: #f0f9ff;
+    }
+
+    .coral-btn.btn-next:hover {
+      background: linear-gradient(135deg, #0ea5e9, #0284c7);
+      border-color: #fde047;
+    }
+
+    .coral-btn.btn-lang {
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      border-color: #5eead4;
+      color: #f0fdfa;
+      min-width: 66px;
+      text-align: center;
+    }
+
+    .coral-btn.btn-sound {
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (max-width: 740px) {
+      .ocean-hud {
+        top: 8px;
+        left: 8px;
+        right: 8px;
+      }
+      .coral-btn {
+        padding: 6px 10px;
+        font-size: 11px;
+        border-radius: 13px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="oceanCanvas"></canvas>
+
+    <div class="ocean-hud">
+      <div class="hud-cluster" id="grade-selector">
+        <button class="coral-btn active" data-grade="1" id="btn-g1">1 клас</button>
+        <button class="coral-btn" data-grade="2" id="btn-g2">2 клас</button>
+        <button class="coral-btn" data-grade="3" id="btn-g3">3 клас</button>
+        <button class="coral-btn" data-grade="4" id="btn-g4">4 клас</button>
+      </div>
+
+      <div class="hud-cluster">
+        <button class="coral-btn btn-sound" id="btn-sound" aria-label="Sound">
+          <svg id="svg-sound-on" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="svg-sound-off" style="display:none" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button class="coral-btn btn-next" id="btn-next">Далі</button>
+        <button class="coral-btn btn-lang" id="btn-lang">УКР</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. ДВОМОВНИЙ СЛОВНИК (УКР / РУС) — ЛИШЕ ЧІТКІ ВІЗУАЛЬНО-ТЕКСТОВІ СИГНАЛИ
+      // =========================================================================
+      const DICT = {
+        uk: {
+          grades: ['1 клас', '2 клас', '3 клас', '4 клас'],
+          next: 'Далі',
+          lang: 'УКР',
+          colors: {
+            orange: 'ПОМАРАНЧЕВІ',
+            blue: 'СИНІ',
+            gold: 'ЖОВТІ',
+            pink: 'РОЖЕВІ'
+          },
+          species: {
+            clownfish: 'РИБКИ',
+            turtle: 'ЧЕРЕПАХИ',
+            seahorse: 'КОНИКИ',
+            puffer: 'КУЛЬКИ'
+          },
+          byColor: 'ЗА КОЛЬОРОМ',
+          bySpecies: 'ЗА ВИДОМ',
+          noUrchin: 'БЕЗ ЇЖАКА'
+        },
+        ru: {
+          grades: ['1 класс', '2 класс', '3 класс', '4 класс'],
+          next: 'Дальше',
+          lang: 'РУС',
+          colors: {
+            orange: 'ОРАНЖЕВЫЕ',
+            blue: 'СИНИЕ',
+            gold: 'ЖЁЛТЫЕ',
+            pink: 'РОЗОВЫЕ'
+          },
+          species: {
+            clownfish: 'РЫБКИ',
+            turtle: 'ЧЕРЕПАХИ',
+            seahorse: 'КОНЬКИ',
+            puffer: 'ШАРИКИ'
+          },
+          byColor: 'ПО ЦВЕТУ',
+          bySpecies: 'ПО ВИДУ',
+          noUrchin: 'БЕЗ ЕЖА'
+        }
+      };
+
+      // =========================================================================
+      // 2. ПАЛІТРА ПІДВОДНОГО СВІТУ ТА МОРСЬКИХ МЕШКАНЦІВ
+      // =========================================================================
+      const CREATURE_COLORS = {
+        orange: { body: '#f97316', light: '#fdba74', dark: '#9a3412', fin: '#fb923c', text: '#fb923c' },
+        blue:   { body: '#0284c7', light: '#7dd3fc', dark: '#0c4a6e', fin: '#38bdf8', text: '#38bdf8' },
+        gold:   { body: '#eab308', light: '#fef08a', dark: '#854d0e', fin: '#facc15', text: '#fde047' },
+        pink:   { body: '#ec4899', light: '#f9a8d4', dark: '#831843', fin: '#f472b6', text: '#f472b6' }
+      };
+
+      const COLOR_KEYS = ['orange', 'blue', 'gold', 'pink'];
+      const SPECIES_KEYS = ['clownfish', 'turtle', 'seahorse', 'puffer'];
+
+      // =========================================================================
+      // 3. ПІДВОДНИЙ ЗВУКОВИЙ СИНТЕЗАТОР (WEB AUDIO API)
+      // =========================================================================
+      class UnderwaterAudio {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+        }
+
+        ensure() {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        // Дзвінкий перлинний перелив при правильному виборі
+        playPearlPass() {
+          if (!this.enabled) return;
+          this.ensure();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const freqs = [587.33, 739.99, 880, 1174.66];
+          freqs.forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now + i * 0.045);
+
+            gain.gain.setValueAtTime(0.001, now + i * 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.15, now + i * 0.045 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.25);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.045);
+            osc.stop(now + i * 0.045 + 0.27);
+          });
+        }
+
+        // Бульбашковий сигнал підводного світлофора при зміні правила
+        playTrafficChime(isPreview = false) {
+          if (!this.enabled) return;
+          this.ensure();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = isPreview ? 'sine' : 'triangle';
+
+          if (isPreview) {
+            osc.frequency.setValueAtTime(620, now);
+            osc.frequency.exponentialRampToValueAtTime(840, now + 0.16);
+          } else {
+            osc.frequency.setValueAtTime(420, now);
+            osc.frequency.exponentialRampToValueAtTime(760, now + 0.14);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.30);
+            osc.frequency.exponentialRampToValueAtTime(920, now + 0.44);
+          }
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (isPreview ? 0.2 : 0.46));
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + (isPreview ? 0.22 : 0.48));
+        }
+
+        // М'який дружній бульк при помилці
+        playBubbleBoing() {
+          if (!this.enabled) return;
+          this.ensure();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(145, now + 0.11);
+          osc.frequency.exponentialRampToValueAtTime(310, now + 0.26);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.16, now + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+
+        // Випуск бульбашок із клапана тиску
+        playBubbleVent() {
+          if (!this.enabled) return;
+          this.ensure();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          for (let i = 0; i < 6; i++) {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            const startF = 340 + i * 95;
+            osc.frequency.setValueAtTime(startF, now + i * 0.035);
+            osc.frequency.exponentialRampToValueAtTime(startF * 1.65, now + i * 0.035 + 0.09);
+
+            gain.gain.setValueAtTime(0.001, now + i * 0.035);
+            gain.gain.linearRampToValueAtTime(0.12, now + i * 0.035 + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.035 + 0.1);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.035);
+            osc.stop(now + i * 0.035 + 0.11);
+          }
+        }
+
+        // Святковий акорд завершення хвилі руху
+        playWaveFanfare() {
+          if (!this.enabled) return;
+          this.ensure();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const chord = [523.25, 659.25, 783.99, 1046.5];
+          chord.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f, now + idx * 0.06);
+
+            gain.gain.setValueAtTime(0.001, now + idx * 0.06);
+            gain.gain.linearRampToValueAtTime(0.13, now + idx * 0.06 + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.55);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.06);
+            osc.stop(now + idx * 0.06 + 0.58);
+          });
+        }
+      }
+
+      const audio = new UnderwaterAudio();
+
+      // =========================================================================
+      // 4. СТАН ГРИ ТА ПАРАМЕТРИ ПІДВОДНОГО ПЕРЕХРЕСТЯ
+      // =========================================================================
+      const canvas = document.getElementById('oceanCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const state = {
+        lang: 'uk',
+        grade: 1,
+        w: window.innerWidth,
+        h: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        time: 0,
+        lastTs: 0,
+
+        // Прогрес хвилі (перлинна шкала на воротах Коралового Міста)
+        pearlsFilled: 0,
+        pearlsGoal: 5,
+        waveCelebrateTimer: 0,
+
+        // Активне правило підводного світлофора
+        rule: null,
+        ruleFlashTimer: 0,
+        rulePreviewTimer: 0,
+        ruleSwitchTimer: 0,
+
+        // 3 або 4 смуги руху до перехрестя
+        laneCount: 3,
+        creatures: [],
+        passingCreatures: [],
+        spawnTimer: 0,
+        spawnInterval: 2.0,
+        swimSpeed: 100,
+
+        // Восьминіг-регулювальник у центрі перехрестя
+        octopus: {
+          mood: 'happy', // 'happy' | 'cheer' | 'gentle' | 'valve'
+          moodTimer: 0,
+          waveArmTimer: 0,
+          blinkTimer: 2.2,
+          isBlinking: false,
+          bobPhase: 0,
+          whistlePulse: 0
+        },
+
+        // Клапан бульбашкового тиску на вежі світлофора (для 4 класу та інтерактиву)
+        bubbleGauge: {
+          pressure: 0.22,
+          overheated: false,
+          wheelAngle: 0
+        },
+
+        // Фонова екосистема (водорості, зграйки мальків, бульбашки, ефекти)
+        kelpStalks: [],
+        bgSchool: [],
+        ambientBubbles: [],
+        fxParticles: [],
+        shakeTimer: 0
+      };
+
+      // =========================================================================
+      // 5. ІНІЦІАЛІЗАЦІЯ ЖИВОЇ ПІДВОДНОЇ ЕКОСИСТЕМИ
+      // =========================================================================
+      function initEcosystem() {
+        state.kelpStalks = [];
+        const stalkCount = Math.max(12, Math.floor(state.w / 95));
+        for (let i = 0; i < stalkCount; i++) {
+          state.kelpStalks.push({
+            x: (state.w / stalkCount) * i + (Math.random() - 0.5) * 40,
+            height: state.h * (0.18 + Math.random() * 0.24),
+            segments: 7 + Math.floor(Math.random() * 4),
+            phase: Math.random() * Math.PI * 2,
+            speed: 1.4 + Math.random() * 0.9,
+            hue: Math.random() < 0.5 ? '#0d9488' : '#10b981'
+          });
+        }
+
+        state.bgSchool = [];
+        for (let i = 0; i < 22; i++) {
+          state.bgSchool.push({
+            x: Math.random() * state.w,
+            y: state.h * (0.14 + Math.random() * 0.65),
+            size: 5 + Math.random() * 6,
+            speed: (22 + Math.random() * 28) * (Math.random() < 0.5 ? 1 : -1),
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+
+        state.ambientBubbles = [];
+        for (let i = 0; i < 34; i++) {
+          state.ambientBubbles.push({
+            x: Math.random() * state.w,
+            y: Math.random() * state.h,
+            r: 2 + Math.random() * 5.5,
+            speed: 24 + Math.random() * 42,
+            wobble: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // =========================================================================
+      // 6. ГЕНЕРАТОР ПРАВИЛ СВІТЛОФОРА ТА МОРСЬКИХ ІСТОТ (БЕЗ ПАМ'ЯТІ!)
+      // =========================================================================
+      function pickRandom(list, exclude = null) {
+        const filtered = exclude ? list.filter(x => x !== exclude) : list;
+        return filtered[Math.floor(Math.random() * filtered.length)];
+      }
+
+      function createTrafficRule(grade, prevRule = null) {
+        if (grade === 1) {
+          // 1 клас: 1 чітке просте правило (лише КОЛІР або лише ВИД істоти)
+          const byColor = Math.random() < 0.55;
+          if (byColor) {
+            return {
+              mode: 'single_color',
+              color: pickRandom(COLOR_KEYS, prevRule?.color),
+              species: null,
+              forbidUrchin: false,
+              stroopTextColor: null,
+              focusCriterion: 'color'
+            };
+          } else {
+            return {
+              mode: 'single_species',
+              color: null,
+              species: pickRandom(SPECIES_KEYS, prevRule?.species),
+              forbidUrchin: false,
+              stroopTextColor: null,
+              focusCriterion: 'species'
+            };
+          }
+        }
+
+        if (grade === 2) {
+          // 2 клас: чергування 2 простих правил (КОЛІР <-> ВИД) із попереднім сигналом
+          const switchToSpecies = prevRule ? prevRule.mode === 'single_color' : Math.random() < 0.5;
+          if (!switchToSpecies) {
+            return {
+              mode: 'single_color',
+              color: pickRandom(COLOR_KEYS, prevRule?.color),
+              species: null,
+              forbidUrchin: false,
+              stroopTextColor: null,
+              focusCriterion: 'color'
+            };
+          } else {
+            return {
+              mode: 'single_species',
+              color: null,
+              species: pickRandom(SPECIES_KEYS, prevRule?.species),
+              forbidUrchin: false,
+              stroopTextColor: null,
+              focusCriterion: 'species'
+            };
+          }
+        }
+
+        if (grade === 3) {
+          // 3 клас: подвійний критерій (КОЛІР + ВИД) і фільтр колючих їжачків
+          let color = pickRandom(COLOR_KEYS);
+          let species = pickRandom(SPECIES_KEYS);
+          if (prevRule && prevRule.color === color && prevRule.species === species) {
+            color = pickRandom(COLOR_KEYS, color);
+          }
+          return {
+            mode: 'double',
+            color,
+            species,
+            forbidUrchin: true,
+            stroopTextColor: null,
+            focusCriterion: 'both'
+          };
+        }
+
+        // 4 клас: або подвійна умова «КОЛІР + ВИД (БЕЗ ЇЖАКА)»,
+        // або Струп-режим (слово кольору написано ІНШИМ кольором із явним критерієм вибору!)
+        const useStroop = Math.random() < 0.48;
+        if (useStroop) {
+          const targetColor = pickRandom(COLOR_KEYS, prevRule?.color);
+          const decoyInk = pickRandom(COLOR_KEYS, targetColor);
+          const targetSpecies = pickRandom(SPECIES_KEYS, prevRule?.species);
+          const focusCriterion = Math.random() < 0.55 ? 'color' : 'species';
+          return {
+            mode: 'stroop',
+            color: targetColor,
+            species: targetSpecies,
+            forbidUrchin: true,
+            stroopTextColor: decoyInk,
+            focusCriterion
+          };
+        } else {
+          return {
+            mode: 'double_strict',
+            color: pickRandom(COLOR_KEYS, prevRule?.color),
+            species: pickRandom(SPECIES_KEYS, prevRule?.species),
+            forbidUrchin: true,
+            stroopTextColor: null,
+            focusCriterion: 'both'
+          };
+        }
+      }
+
+      function isCreatureAllowed(creature, rule) {
+        if (!rule) return false;
+        if (creature.hasUrchin) return false; // Колючий морський їжак-стоп-сигнал!
+
+        if (rule.mode === 'single_color') {
+          return creature.color === rule.color;
+        }
+        if (rule.mode === 'single_species') {
+          return creature.species === rule.species;
+        }
+        if (rule.mode === 'double' || rule.mode === 'double_strict') {
+          return creature.color === rule.color && creature.species === rule.species;
+        }
+        if (rule.mode === 'stroop') {
+          if (rule.focusCriterion === 'color') {
+            return creature.color === rule.color;
+          } else {
+            return creature.species === rule.species;
+          }
+        }
+        return false;
+      }
+
+      function spawnSeaCreature(laneIndex, xStart) {
+        const grade = state.grade;
+        const rule = state.rule;
+        const scale = grade === 1 ? 1.18 : grade === 2 ? 1.08 : 0.98;
+        const baseR = Math.min(48, Math.max(32, state.h * 0.056)) * scale;
+
+        const wantMatch = Math.random() < 0.45;
+        let color = pickRandom(COLOR_KEYS);
+        let species = pickRandom(SPECIES_KEYS);
+        let hasUrchin = false;
+
+        if (wantMatch && rule) {
+          if (rule.mode === 'single_color') {
+            color = rule.color;
+          } else if (rule.mode === 'single_species') {
+            species = rule.species;
+          } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+            color = rule.color;
+            species = rule.species;
+          } else if (rule.mode === 'stroop') {
+            if (rule.focusCriterion === 'color') {
+              color = rule.color;
+              species = Math.random() < 0.5 ? rule.species : pickRandom(SPECIES_KEYS, rule.species);
+            } else {
+              species = rule.species;
+              color = Math.random() < 0.5 ? rule.color : pickRandom(COLOR_KEYS, rule.color);
+            }
+          }
+          hasUrchin = false;
+        } else if (rule) {
+          // Генеруємо пастку: або морський їжачок поруч (гальмування імпульсу!), або інша ознака
+          const urchinChance = grade === 1 ? 0.14 : grade === 2 ? 0.22 : grade === 3 ? 0.32 : 0.36;
+          if (Math.random() < urchinChance) {
+            if (rule.color) color = rule.color;
+            if (rule.species) species = rule.species;
+            hasUrchin = true;
+          } else {
+            if (rule.mode === 'single_color') {
+              color = pickRandom(COLOR_KEYS, rule.color);
+            } else if (rule.mode === 'single_species') {
+              species = pickRandom(SPECIES_KEYS, rule.species);
+            } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+              if (Math.random() < 0.5) {
+                color = rule.color;
+                species = pickRandom(SPECIES_KEYS, rule.species);
+              } else {
+                color = pickRandom(COLOR_KEYS, rule.color);
+                species = rule.species;
+              }
+            } else if (rule.mode === 'stroop') {
+              if (rule.focusCriterion === 'color') {
+                color = Math.random() < 0.65 ? rule.stroopTextColor : pickRandom(COLOR_KEYS, rule.color);
+              } else {
+                species = pickRandom(SPECIES_KEYS, rule.species);
+              }
+            }
+          }
+        }
+
+        return {
+          id: Math.random().toString(36).slice(2),
+          lane: laneIndex,
+          x: xStart,
+          r: baseR,
+          color,
+          species,
+          hasUrchin,
+          swimPhase: Math.random() * Math.PI * 2,
+          loopBackTimer: 0,
+          spawnScale: 0
+        };
+      }
+
+      // =========================================================================
+      // 7. КОНФІГУРАЦІЯ РІВНІВ СКЛАДНОСТІ (1–4 КЛАСИ) ТА ПЕРЕМИКАННЯ ХВИЛЬ
+      // =========================================================================
+      function applyDifficultySettings() {
+        const g = state.grade;
+        if (g === 1) {
+          state.laneCount = 3;
+          state.swimSpeed = Math.max(76, state.w * 0.062);
+          state.spawnInterval = 2.15;
+          state.pearlsGoal = 4;
+          state.ruleSwitchTimer = 999; // 1 клас: стабільне правило всю хвилю
+        } else if (g === 2) {
+          state.laneCount = 3;
+          state.swimSpeed = Math.max(102, state.w * 0.086);
+          state.spawnInterval = 1.72;
+          state.pearlsGoal = 5;
+          state.ruleSwitchTimer = 11.5; // 2 клас: чергування 2 правил із попередженням
+        } else if (g === 3) {
+          state.laneCount = 4;
+          state.swimSpeed = Math.max(132, state.w * 0.112);
+          state.spawnInterval = 1.38;
+          state.pearlsGoal = 6;
+          state.ruleSwitchTimer = 8.5; // 3 клас: раптове перемикання світлофора
+        } else {
+          state.laneCount = 4;
+          state.swimSpeed = Math.max(158, state.w * 0.135);
+          state.spawnInterval = 1.18;
+          state.pearlsGoal = 7;
+          state.ruleSwitchTimer = 7.5; // 4 клас: висока динаміка + Струп + клапан тиску
+        }
+      }
+
+      function startFreshWave(withFanfare = false) {
+        applyDifficultySettings();
+        state.pearlsFilled = 0;
+        state.rule = createTrafficRule(state.grade, state.rule);
+        state.ruleFlashTimer = 1.25;
+        state.rulePreviewTimer = 0;
+        state.creatures = [];
+        state.bubbleGauge.pressure = 0.22;
+        state.bubbleGauge.overheated = false;
+
+        // Одразу випускаємо кілька морських мешканців на смуги
+        for (let i = 0; i < state.laneCount; i++) {
+          const startX = state.w * (0.12 + (i % 2) * 0.16);
+          state.creatures.push(spawnSeaCreature(i, startX));
+        }
+        state.spawnTimer = state.spawnInterval * 0.55;
+
+        if (withFanfare) {
+          audio.playWaveFanfare();
+          state.waveCelebrateTimer = 1.4;
+          spawnCelebrationBubbles(state.w * 0.72, state.h * 0.5, 34);
+        }
+      }
+
+      function switchTrafficRuleNow() {
+        state.rule = createTrafficRule(state.grade, state.rule);
+        state.ruleFlashTimer = 1.35;
+        state.rulePreviewTimer = 0;
+        applyDifficultySettings();
+        audio.playTrafficChime(false);
+        const tower = getTrafficTowerRect();
+        spawnCelebrationBubbles(tower.x + tower.w * 0.5, tower.y + tower.h * 0.5, 22);
+      }
+
+      // =========================================================================
+      // 8. ЧАСТИНКИ ТА ВІЗУАЛЬНІ ЕФЕКТИ
+      // =========================================================================
+      function spawnCelebrationBubbles(x, y, count = 20) {
+        const colors = ['#5eead4', '#fde047', '#38bdf8', '#f472b6', '#a7f3d0'];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 65 + Math.random() * 190;
+          state.fxParticles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 40,
+            r: 4 + Math.random() * 6,
+            color: colors[i % colors.length],
+            life: 0.55 + Math.random() * 0.45,
+            maxLife: 1.0,
+            ring: Math.random() < 0.55
+          });
+        }
+      }
+
+      // =========================================================================
+      // 9. ГЕОМЕТРІЯ ПІДВОДНОГО ПЕРЕХРЕСТЯ (АДАПТИВНА ПІД ВСІ ЕКРАНИ)
+      // =========================================================================
+      function getTrafficTowerRect() {
+        const w = Math.min(470, Math.max(275, state.w * 0.38));
+        const h = Math.min(126, Math.max(94, state.h * 0.15));
+        return {
+          x: (state.w - w) * 0.5,
+          y: Math.max(58, state.h * 0.08),
+          w,
+          h
+        };
+      }
+
+      function getIntersectionX() {
+        return state.w * 0.67;
+      }
+
+      function getLaneY(laneIdx) {
+        const topY = getTrafficTowerRect().y + getTrafficTowerRect().h + Math.max(46, state.h * 0.075);
+        const bottomY = state.h - Math.max(58, state.h * 0.09);
+        if (state.laneCount === 1) return (topY + bottomY) * 0.5;
+        const step = (bottomY - topY) / (state.laneCount - 1);
+        return topY + laneIdx * step;
+      }
+
+      function getOctopusPos() {
+        return {
+          x: getIntersectionX(),
+          y: state.h * 0.56
+        };
+      }
+
+      function getValvePos() {
+        const tower = getTrafficTowerRect();
+        const r = Math.min(36, Math.max(28, state.w * 0.024));
+        return {
+          x: tower.x + tower.w + r + Math.max(24, state.w * 0.03),
+          y: tower.y + tower.h * 0.58,
+          r
+        };
+      }
+
+      // =========================================================================
+      // 10. ОБРОБКА ДОТИКІВ ТА КЛІКІВ (МОРСЬКІ ІСТОТИ + КЛАПАН ТИСКУ)
+      // =========================================================================
+      function onPointerDown(clientX, clientY) {
+        audio.ensure();
+
+        // 1. Перевірка натискання на клапан бульбашкового тиску біля світлофора
+        const valve = getValvePos();
+        if (Math.hypot(clientX - valve.x, clientY - valve.y) <= valve.r + 18) {
+          state.bubbleGauge.pressure = Math.max(0.08, state.bubbleGauge.pressure - 0.38);
+          state.bubbleGauge.overheated = false;
+          state.bubbleGauge.wheelAngle += Math.PI * 2;
+          audio.playBubbleVent();
+          spawnCelebrationBubbles(valve.x, valve.y, 18);
+          state.octopus.mood = 'valve';
+          state.octopus.moodTimer = 0.75;
+          return;
+        }
+
+        // 2. Перевірка натискання на морських істот у смугах руху
+        for (let i = state.creatures.length - 1; i >= 0; i--) {
+          const c = state.creatures[i];
+          const cy = getLaneY(c.lane) + Math.sin(state.time * 4 + c.swimPhase) * 6;
+          const hitRadius = c.r + 16;
+
+          if (Math.hypot(clientX - c.x, clientY - cy) <= hitRadius) {
+            if (isCreatureAllowed(c, state.rule)) {
+              // ВЛУЧНА ДІЯ! Восьминіг відкриває перлинну браму
+              audio.playPearlPass();
+              state.creatures.splice(i, 1);
+
+              state.passingCreatures.push({
+                ...c,
+                startX: c.x,
+                startY: cy,
+                targetX: state.w + 90,
+                targetY: cy - 18,
+                progress: 0
+              });
+
+              state.octopus.mood = 'cheer';
+              state.octopus.moodTimer = 0.9;
+              state.octopus.waveArmTimer = 0.85;
+              state.octopus.whistlePulse = 1;
+
+              spawnCelebrationBubbles(c.x, cy, 22);
+            } else {
+              // ПОСПІШНА ПОМИЛКА — дружнє підбадьорення, істота робить м'який розворот
+              audio.playBubbleBoing();
+              c.loopBackTimer = 0.65;
+              state.shakeTimer = 0.2;
+              state.octopus.mood = 'gentle';
+              state.octopus.moodTimer = 0.95;
+              spawnCelebrationBubbles(c.x, cy, 12);
+            }
+            return;
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        onPointerDown(e.clientX, e.clientY);
+      });
+
+      // =========================================================================
+      // 11. ОНОВЛЕННЯ ЛОГІКИ (60 FPS)
+      // =========================================================================
+      function update(dt) {
+        state.time += dt;
+
+        if (state.ruleFlashTimer > 0) {
+          state.ruleFlashTimer = Math.max(0, state.ruleFlashTimer - dt);
+        }
+        if (state.waveCelebrateTimer > 0) {
+          state.waveCelebrateTimer = Math.max(0, state.waveCelebrateTimer - dt);
+        }
+
+        // Таймер зміни правила світлофора (для 2, 3 та 4 класів)
+        if (state.grade >= 2) {
+          state.ruleSwitchTimer -= dt;
+
+          // У 2 класі за 2.2 сек до зміни блимає попереджувальний індикатор
+          if (state.grade === 2 && state.ruleSwitchTimer <= 2.2 && state.ruleSwitchTimer > 0 && state.rulePreviewTimer <= 0) {
+            state.rulePreviewTimer = 2.2;
+            audio.playTrafficChime(true);
+          }
+
+          if (state.rulePreviewTimer > 0) {
+            state.rulePreviewTimer = Math.max(0, state.rulePreviewTimer - dt);
+          }
+
+          if (state.ruleSwitchTimer <= 0) {
+            switchTrafficRuleNow();
+          }
+        }
+
+        // Тиск бульбашок у вежі світлофора (активніше зростає у 4 класі)
+        const pressureGrowth = state.grade === 4 ? 0.068 : state.grade === 3 ? 0.025 : 0.012;
+        state.bubbleGauge.pressure = Math.min(1, state.bubbleGauge.pressure + pressureGrowth * dt);
+        if (state.bubbleGauge.pressure >= 0.98 && !state.bubbleGauge.overheated) {
+          state.bubbleGauge.overheated = true;
+          audio.playBubbleBoing();
+          setTimeout(() => {
+            if (state.bubbleGauge.overheated) {
+              state.bubbleGauge.pressure = 0.35;
+              state.bubbleGauge.overheated = false;
+              audio.playBubbleVent();
+            }
+          }, 1400);
+        }
+        state.bubbleGauge.wheelAngle *= Math.pow(0.05, dt);
+
+        // Поява нових морських істот на смугах
+        state.spawnTimer -= dt;
+        if (state.spawnTimer <= 0) {
+          const lane = Math.floor(Math.random() * state.laneCount);
+          const minXOnLane = state.creatures
+            .filter(c => c.lane === lane)
+            .reduce((min, c) => Math.min(min, c.x), state.w);
+
+          if (minXOnLane > 130) {
+            state.creatures.push(spawnSeaCreature(lane, -65));
+            state.spawnTimer = state.spawnInterval;
+          } else {
+            state.spawnTimer = 0.25;
+          }
+        }
+
+        // Рух морських мешканців до перехрестя
+        const activeSwimSpeed = state.bubbleGauge.overheated ? state.swimSpeed * 0.48 : state.swimSpeed;
+        const stopLineX = getIntersectionX() - 78;
+
+        for (let i = state.creatures.length - 1; i >= 0; i--) {
+          const c = state.creatures[i];
+          c.spawnScale = Math.min(1, c.spawnScale + dt * 4);
+
+          if (c.loopBackTimer > 0) {
+            c.loopBackTimer = Math.max(0, c.loopBackTimer - dt);
+            c.x -= activeSwimSpeed * 0.65 * dt;
+          } else {
+            c.x += activeSwimSpeed * dt;
+          }
+
+          // Якщо істота допливла до стоп-лінії перехрестя — плавно пірнає в обхідний потік
+          if (c.x > stopLineX + 55) {
+            state.creatures.splice(i, 1);
+          }
+        }
+
+        // Пропливання схвалених істот крізь зелену браму
+        for (let i = state.passingCreatures.length - 1; i >= 0; i--) {
+          const pc = state.passingCreatures[i];
+          pc.progress += dt * 2.1;
+          if (pc.progress >= 1) {
+            state.passingCreatures.splice(i, 1);
+            state.pearlsFilled++;
+
+            if (state.pearlsFilled >= state.pearlsGoal) {
+              startFreshWave(true);
+            }
+          }
+        }
+
+        // Анімація Восьминога-регулювальника
+        const oct = state.octopus;
+        oct.bobPhase += dt * 2.6;
+        if (oct.moodTimer > 0) {
+          oct.moodTimer -= dt;
+          if (oct.moodTimer <= 0) oct.mood = 'happy';
+        }
+        if (oct.waveArmTimer > 0) {
+          oct.waveArmTimer = Math.max(0, oct.waveArmTimer - dt);
+        }
+        if (oct.whistlePulse > 0) {
+          oct.whistlePulse = Math.max(0, oct.whistlePulse - dt * 2.2);
+        }
+        oct.blinkTimer -= dt;
+        if (oct.blinkTimer <= 0) {
+          if (!oct.isBlinking) {
+            oct.isBlinking = true;
+            oct.blinkTimer = 0.14;
+          } else {
+            oct.isBlinking = false;
+            oct.blinkTimer = 2.3 + Math.random() * 2.1;
+          }
+        }
+
+        // Фонова зграйка рибок і бульбашки
+        state.bgSchool.forEach((f) => {
+          f.x += f.speed * dt;
+          if (f.speed > 0 && f.x > state.w + 40) f.x = -40;
+          if (f.speed < 0 && f.x < -40) f.x = state.w + 40;
+        });
+
+        state.ambientBubbles.forEach((b) => {
+          b.y -= b.speed * dt;
+          b.wobble += dt * 2.5;
+          if (b.y < -20) {
+            b.y = state.h + 20;
+            b.x = Math.random() * state.w;
+          }
+        });
+
+        // Ефект-частинки
+        for (let i = state.fxParticles.length - 1; i >= 0; i--) {
+          const pt = state.fxParticles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vy -= 45 * dt; // Бульбашки спливають вгору
+          pt.life -= dt;
+          if (pt.life <= 0) state.fxParticles.splice(i, 1);
+        }
+
+        if (state.shakeTimer > 0) {
+          state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+        }
+      }
+
+      // =========================================================================
+      // 12. МАЛЮВАННЯ ПІДВОДНОГО СВІТУ, СВІТЛОФОРА, ВОСЬМИНОГА ТА РИБ
+      // =========================================================================
+      function roundRect(c, x, y, w, h, r) {
+        const rad = Math.min(r, w * 0.5, h * 0.5);
+        c.beginPath();
+        c.moveTo(x + rad, y);
+        c.arcTo(x + w, y, x + w, y + h, rad);
+        c.arcTo(x + w, y + h, x, y + h, rad);
+        c.arcTo(x, y + h, x, y, rad);
+        c.arcTo(x, y, x + w, y, rad);
+        c.closePath();
+      }
+
+      function drawOceanBackdrop() {
+        const w = state.w;
+        const h = state.h;
+
+        // Глибокий бірюзово-сапфіровий океанський градієнт
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#0369a1');
+        bg.addColorStop(0.35, '#075985');
+        bg.addColorStop(0.75, '#0c4a6e');
+        bg.addColorStop(1, '#042f49');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Сонячні промені крізь товщу води
+        ctx.save();
+        for (let i = 0; i < 5; i++) {
+          const rayX = w * (0.12 + i * 0.21) + Math.sin(state.time * 0.6 + i) * 35;
+          const rayGrad = ctx.createLinearGradient(rayX, 0, rayX + 90, h * 0.85);
+          rayGrad.addColorStop(0, 'rgba(186, 230, 253, 0.16)');
+          rayGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(rayX - 35, 0);
+          ctx.lineTo(rayX + 45, 0);
+          ctx.lineTo(rayX + 190, h * 0.85);
+          ctx.lineTo(rayX - 90, h * 0.85);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Далекі силуети коралових рифів
+        ctx.fillStyle = 'rgba(6, 78, 99, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 80) {
+          const peak = h - 75 - Math.sin(x * 0.008) * 38 - Math.cos(x * 0.02) * 20;
+          ctx.lineTo(x, peak);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Зграйка фонових мальків
+        state.bgSchool.forEach((f) => {
+          ctx.save();
+          ctx.translate(f.x, f.y + Math.sin(state.time * 3 + f.phase) * 4);
+          if (f.speed < 0) ctx.scale(-1, 1);
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.25)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, f.size, f.size * 0.52, 0, 0, Math.PI * 2);
+          ctx.moveTo(-f.size * 0.8, 0);
+          ctx.lineTo(-f.size * 1.45, -f.size * 0.45);
+          ctx.lineTo(-f.size * 1.45, f.size * 0.45);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
+
+        // Водорості, що гойдаються у течії
+        state.kelpStalks.forEach((k) => {
+          ctx.save();
+          ctx.strokeStyle = k.hue;
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.55;
+          ctx.beginPath();
+          ctx.moveTo(k.x, h);
+          const segH = k.height / k.segments;
+          for (let s = 1; s <= k.segments; s++) {
+            const sway = Math.sin(state.time * k.speed + k.phase + s * 0.65) * (s * 4.2);
+            ctx.lineTo(k.x + sway, h - s * segH);
+          }
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Піщане морське дно з камінцями та мушлями
+        const sandGrad = ctx.createLinearGradient(0, h - 42, 0, h);
+        sandGrad.addColorStop(0, '#d97706');
+        sandGrad.addColorStop(1, '#92400e');
+        ctx.fillStyle = sandGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, h - 26);
+        for (let x = 0; x <= w; x += 60) {
+          ctx.lineTo(x, h - 26 + Math.sin(x * 0.015) * 6);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Бульбашки повітря
+        state.ambientBubbles.forEach((b) => {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.12)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(b.x + Math.sin(b.wobble) * 6, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      function drawTrafficLanesAndGates() {
+        const w = state.w;
+        const interX = getIntersectionX();
+
+        // Світлові течії-смуги для риб
+        for (let i = 0; i < state.laneCount; i++) {
+          const ly = getLaneY(i);
+          const laneH = Math.min(72, Math.max(50, (state.h * 0.56) / state.laneCount));
+
+          ctx.save();
+          const streamGrad = ctx.createLinearGradient(0, ly, interX + 180, ly);
+          streamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.04)');
+          streamGrad.addColorStop(0.65, 'rgba(45, 212, 191, 0.16)');
+          streamGrad.addColorStop(1, 'rgba(74, 222, 128, 0.22)');
+
+          roundRect(ctx, -10, ly - laneH * 0.5, interX + 190, laneH, laneH * 0.5);
+          ctx.fillStyle = streamGrad;
+          ctx.fill();
+
+          // Пунктирні перлинні лінії течії
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([14, 16]);
+          ctx.lineDashOffset = -state.time * 42;
+          ctx.beginPath();
+          ctx.moveTo(10, ly);
+          ctx.lineTo(interX - 75, ly);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Вертикальна перлинна стоп-лінія перед перехрестям
+        const topLaneY = getLaneY(0) - 42;
+        const botLaneY = getLaneY(state.laneCount - 1) + 42;
+
+        ctx.save();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([10, 10]);
+        ctx.beginPath();
+        ctx.moveTo(interX - 72, topLaneY);
+        ctx.lineTo(interX - 72, botLaneY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Коралова брама Коралового Міста праворуч із перлинним прогрес-баром хвилі
+        const gateX = w - Math.max(82, w * 0.085);
+        const gateTop = topLaneY - 12;
+        const gateBot = botLaneY + 12;
+        const gateH = gateBot - gateTop;
+
+        ctx.save();
+        // Колони коралової арки
+        roundRect(ctx, gateX - 18, gateTop, 36, gateH, 18);
+        const pillarGrad = ctx.createLinearGradient(gateX - 18, 0, gateX + 18, 0);
+        pillarGrad.addColorStop(0, '#0f766e');
+        pillarGrad.addColorStop(0.5, '#14b8a6');
+        pillarGrad.addColorStop(1, '#0f766e');
+        ctx.fillStyle = pillarGrad;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#5eead4';
+        ctx.stroke();
+
+        // Перлини прогресу хвилі всередині коралової колони (візуальний лічильник без цифр)
+        const goal = state.pearlsGoal;
+        const pad = 16;
+        const step = (gateH - pad * 2) / goal;
+        for (let p = 0; p < goal; p++) {
+          const py = gateBot - pad - step * (p + 0.5);
+          const lit = p < state.pearlsFilled;
+
+          ctx.beginPath();
+          ctx.arc(gateX, py, Math.min(11, step * 0.36), 0, Math.PI * 2);
+          if (lit) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#f59e0b';
+            ctx.stroke();
+
+            // Сяйво перлини
+            ctx.beginPath();
+            ctx.arc(gateX, py, Math.min(18, step * 0.52), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+            ctx.fill();
+          } else {
+            ctx.fillStyle = 'rgba(4, 47, 73, 0.85)';
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = 'rgba(94, 234, 212, 0.45)';
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Малювання мініатюрної іконки морського мешканця на світлофорі
+      function drawCreatureIcon(c, species, cx, cy, r, colorObj) {
+        c.save();
+        c.translate(cx, cy);
+        c.fillStyle = colorObj.body;
+        c.strokeStyle = '#042f49';
+        c.lineWidth = 2.2;
+
+        if (species === 'clownfish') {
+          // Хвіст
+          c.beginPath();
+          c.moveTo(-r * 0.65, 0);
+          c.lineTo(-r * 1.15, -r * 0.48);
+          c.lineTo(-r * 1.15, r * 0.48);
+          c.closePath();
+          c.fill();
+          c.stroke();
+          // Тіло
+          c.beginPath();
+          c.ellipse(0, 0, r * 0.82, r * 0.56, 0, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          // Око
+          c.fillStyle = '#ffffff';
+          c.beginPath();
+          c.arc(r * 0.42, -r * 0.1, r * 0.16, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = '#0f172a';
+          c.beginPath();
+          c.arc(r * 0.45, -r * 0.1, r * 0.08, 0, Math.PI * 2);
+          c.fill();
+        } else if (species === 'turtle') {
+          // Ласти
+          c.fillStyle = colorObj.fin;
+          c.beginPath();
+          c.ellipse(-r * 0.25, r * 0.48, r * 0.35, r * 0.18, 0.4, 0, Math.PI * 2);
+          c.ellipse(r * 0.25, r * 0.48, r * 0.35, r * 0.18, -0.4, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          // Голова
+          c.beginPath();
+          c.arc(r * 0.82, r * 0.05, r * 0.26, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          // Панцир
+          c.fillStyle = colorObj.body;
+          c.beginPath();
+          c.arc(0, r * 0.18, r * 0.76, Math.PI, 0);
+          c.closePath();
+          c.fill();
+          c.stroke();
+        } else if (species === 'seahorse') {
+          c.beginPath();
+          c.arc(0, -r * 0.45, r * 0.34, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          c.beginPath();
+          c.ellipse(0, r * 0.15, r * 0.32, r * 0.55, 0.15, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          // Мордочка
+          c.fillRect(r * 0.22, -r * 0.52, r * 0.35, r * 0.16);
+        } else if (species === 'puffer') {
+          c.beginPath();
+          c.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          // Колючки-промінчики
+          for (let a = 0; a < 8; a++) {
+            const ang = (Math.PI * 2 * a) / 8;
+            c.beginPath();
+            c.moveTo(Math.cos(ang) * r * 0.72, Math.sin(ang) * r * 0.72);
+            c.lineTo(Math.cos(ang) * r * 0.98, Math.sin(ang) * r * 0.98);
+            c.stroke();
+          }
+        }
+        c.restore();
+      }
+
+      function drawUnderwaterTrafficLight() {
+        const t = getTrafficTowerRect();
+        const rule = state.rule;
+        if (!rule) return;
+
+        const dict = DICT[state.lang];
+        const isFlashing = state.ruleFlashTimer > 0 || state.rulePreviewTimer > 0;
+        const pulse = isFlashing ? 0.5 + 0.5 * Math.sin(state.time * 22) : 0;
+
+        ctx.save();
+
+        // Коралова опора вежі вниз до перехрестя
+        const interX = getIntersectionX();
+        ctx.strokeStyle = '#0f766e';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(t.x + t.w * 0.5, t.y + t.h);
+        ctx.quadraticCurveTo(t.x + t.w * 0.5, t.y + t.h + 45, interX, getOctopusPos().y);
+        ctx.stroke();
+
+        // Біолюмінесцентні маячки зверху світлофора
+        [t.x + 28, t.x + t.w - 28].forEach((bx) => {
+          const glowColor = state.ruleFlashTimer > 0 ? '#f97316' : '#fde047';
+          ctx.fillStyle = glowColor;
+          ctx.globalAlpha = isFlashing ? 0.4 + pulse * 0.6 : 0.45;
+          ctx.beginPath();
+          ctx.arc(bx, t.y - 6, 13, Math.PI, 0);
+          ctx.fill();
+
+          if (isFlashing) {
+            ctx.beginPath();
+            ctx.arc(bx, t.y - 8, 25 * pulse, 0, Math.PI * 2);
+            ctx.globalAlpha = 0.3;
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        });
+
+        // Корпус підводного світлофора (глибокий морський градієнт, без білих прямокутників!)
+        roundRect(ctx, t.x, t.y, t.w, t.h, 24);
+        const frameGrad = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+        frameGrad.addColorStop(0, '#083344');
+        frameGrad.addColorStop(1, '#041c2c');
+        ctx.fillStyle = frameGrad;
+        ctx.fill();
+
+        ctx.lineWidth = isFlashing ? 5 : 3.5;
+        ctx.strokeStyle = isFlashing ? '#fde047' : '#2dd4bf';
+        ctx.stroke();
+
+        // Внутрішній екран світлофора
+        roundRect(ctx, t.x + 8, t.y + 8, t.w - 16, t.h - 16, 18);
+        ctx.fillStyle = 'rgba(6, 40, 61, 0.92)';
+        ctx.fill();
+
+        const cx = t.x + t.w * 0.5;
+        const cy = t.y + t.h * 0.5;
+
+        if (rule.mode === 'single_color') {
+          const cObj = CREATURE_COLORS[rule.color];
+          const label = dict.colors[rule.color];
+
+          // Кольорова перлина-індикатор зліва
+          ctx.beginPath();
+          ctx.arc(t.x + 48, cy, 24, 0, Math.PI * 2);
+          ctx.fillStyle = cObj.body;
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = cObj.light;
+          ctx.stroke();
+
+          ctx.fillStyle = cObj.text;
+          ctx.font = `900 ${Math.round(t.h * 0.27)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx + 24, cy + 2);
+        } else if (rule.mode === 'single_species') {
+          const label = dict.species[rule.species];
+
+          roundRect(ctx, t.x + 22, cy - 25, 52, 50, 14);
+          ctx.fillStyle = '#0e7490';
+          ctx.fill();
+          drawCreatureIcon(ctx, rule.species, t.x + 48, cy, 18, CREATURE_COLORS.gold);
+
+          ctx.fillStyle = '#a5f3fc';
+          ctx.font = `900 ${Math.round(t.h * 0.28)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx + 26, cy + 2);
+        } else if (rule.mode === 'double' || rule.mode === 'double_strict') {
+          const cObj = CREATURE_COLORS[rule.color];
+          const colorLabel = dict.colors[rule.color];
+          const speciesLabel = dict.species[rule.species];
+          const topY = cy - t.h * 0.13;
+
+          // Зразок кольору зліва та силует виду справа
+          ctx.beginPath();
+          ctx.arc(t.x + 38, topY, 19, 0, Math.PI * 2);
+          ctx.fillStyle = cObj.body;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = cObj.light;
+          ctx.stroke();
+
+          roundRect(ctx, t.x + t.w - 60, topY - 20, 42, 40, 11);
+          ctx.fillStyle = '#0e7490';
+          ctx.fill();
+          drawCreatureIcon(ctx, rule.species, t.x + t.w - 39, topY, 14, cObj);
+
+          ctx.fillStyle = cObj.text;
+          ctx.font = `900 ${Math.round(t.h * 0.205)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${colorLabel} + ${speciesLabel}`, cx, topY + 1);
+
+          // Бейдж заборони колючого морського їжака
+          const badgeW = t.w * 0.46;
+          const badgeH = t.h * 0.24;
+          roundRect(ctx, cx - badgeW * 0.5, t.y + t.h - badgeH - 12, badgeW, badgeH, 10);
+          ctx.fillStyle = '#065f46';
+          ctx.fill();
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#a7f3d0';
+          ctx.font = `800 ${Math.round(t.h * 0.15)}px 'Segoe UI', sans-serif`;
+          ctx.fillText(dict.noUrchin, cx, t.y + t.h - badgeH * 0.5 - 11);
+        } else if (rule.mode === 'stroop') {
+          // Струп-режим 4 класу: активний критерій зверху + конфліктний колір слова знизу
+          const critText = rule.focusCriterion === 'color' ? dict.byColor : dict.bySpecies;
+          const badgeW = t.w * 0.54;
+          const badgeH = t.h * 0.25;
+
+          roundRect(ctx, cx - badgeW * 0.5, t.y + 12, badgeW, badgeH, 10);
+          ctx.fillStyle = rule.focusCriterion === 'color' ? '#0284c7' : '#9333ea';
+          ctx.fill();
+
+          ctx.fillStyle = '#f0f9ff';
+          ctx.font = `900 ${Math.round(t.h * 0.155)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(critText, cx, t.y + 12 + badgeH * 0.5 + 1);
+
+          const mainY = cy + t.h * 0.15;
+          const wordLabel = dict.colors[rule.color];
+          const conflictingInk = CREATURE_COLORS[rule.stroopTextColor].text;
+
+          ctx.fillStyle = conflictingInk;
+          ctx.font = `900 ${Math.round(t.h * 0.24)}px 'Segoe UI', sans-serif`;
+          ctx.fillText(wordLabel, cx - 28, mainY);
+
+          roundRect(ctx, t.x + t.w - 64, mainY - 20, 42, 40, 11);
+          ctx.fillStyle = '#0e7490';
+          ctx.fill();
+          drawCreatureIcon(ctx, rule.species, t.x + t.w - 43, mainY, 14, CREATURE_COLORS.gold);
+        }
+
+        ctx.restore();
+      }
+
+      function drawBubbleValve() {
+        const v = getValvePos();
+        const pVal = state.bubbleGauge.pressure;
+        const isHigh = pVal > 0.65;
+
+        ctx.save();
+
+        // Коралова труба до манометра тиску
+        const tower = getTrafficTowerRect();
+        ctx.strokeStyle = '#0f766e';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(tower.x + tower.w, v.y);
+        ctx.lineTo(v.x, v.y);
+        ctx.stroke();
+
+        // Манометр тиску бульбашок над штурвалом
+        const gY = v.y - v.r - 30;
+        const gR = 23;
+        ctx.fillStyle = '#041c2c';
+        ctx.beginPath();
+        ctx.arc(v.x, gY, gR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = isHigh ? '#f97316' : '#2dd4bf';
+        ctx.stroke();
+
+        // Кольорові сектори манометра
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(v.x, gY, gR - 6, Math.PI * 0.8, Math.PI * 1.45);
+        ctx.strokeStyle = '#22c55e';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(v.x, gY, gR - 6, Math.PI * 1.45, Math.PI * 1.85);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(v.x, gY, gR - 6, Math.PI * 1.85, Math.PI * 2.2);
+        ctx.strokeStyle = '#ef4444';
+        ctx.stroke();
+
+        // Стрілка манометра
+        const ang = Math.PI * 0.8 + pVal * Math.PI * 1.4;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(v.x, gY);
+        ctx.lineTo(v.x + Math.cos(ang) * (gR - 5), gY + Math.sin(ang) * (gR - 5));
+        ctx.stroke();
+
+        // Інтерактивний перлинний штурвал клапана
+        const pulse = isHigh ? 1 + 0.12 * Math.sin(state.time * 16) : 1;
+        ctx.translate(v.x, v.y);
+        ctx.scale(pulse, pulse);
+        ctx.rotate(state.bubbleGauge.wheelAngle);
+
+        if (isHigh) {
+          ctx.beginPath();
+          ctx.arc(0, 0, v.r + 10, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.32)';
+          ctx.fill();
+        }
+
+        ctx.strokeStyle = isHigh ? '#fb923c' : '#f43f5e';
+        ctx.lineWidth = 6;
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * i) / 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * -v.r, Math.sin(a) * -v.r);
+          ctx.lineTo(Math.cos(a) * v.r, Math.sin(a) * v.r);
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(0, 0, v.r, 0, Math.PI * 2);
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = isHigh ? '#f97316' : '#e11d48';
+        ctx.stroke();
+
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawOctopusController() {
+        const pos = getOctopusPos();
+        const oct = state.octopus;
+        const bobY = Math.sin(oct.bobPhase) * 8;
+        const x = pos.x;
+        const y = pos.y + bobY;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // 8 гнучких анімованих щупалець восьминога
+        const tentacleConfigs = [
+          { baseX: -36, baseY: 20, dir: -1, len: 68, waveOffset: 0 },
+          { baseX: -22, baseY: 28, dir: -0.6, len: 74, waveOffset: 1.1 },
+          { baseX: -8,  baseY: 32, dir: -0.2, len: 76, waveOffset: 2.2 },
+          { baseX: 8,   baseY: 32, dir: 0.2, len: 76, waveOffset: 3.3 },
+          { baseX: 22,  baseY: 28, dir: 0.6, len: 74, waveOffset: 4.4 },
+          { baseX: 36,  baseY: 20, dir: 1, len: 68, waveOffset: 5.5 }
+        ];
+
+        tentacleConfigs.forEach((tc) => {
+          const sway = Math.sin(state.time * 3.4 + tc.waveOffset) * 14;
+          ctx.strokeStyle = '#9333ea';
+          ctx.lineWidth = 13;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(tc.baseX, tc.baseY);
+          ctx.quadraticCurveTo(
+            tc.baseX + tc.dir * 28 + sway,
+            tc.baseY + tc.len * 0.55,
+            tc.baseX + tc.dir * 46 - sway * 0.6,
+            tc.baseY + tc.len
+          );
+          ctx.stroke();
+
+          // Світла внутрішня лінія з присосками
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        });
+
+        // Дві верхні сигнальні руки-щупальця з регулювальними жезлами!
+        const cheerLift = oct.waveArmTimer > 0 ? Math.sin(oct.waveArmTimer * Math.PI * 3) * 26 : 0;
+
+        // Ліве сигнальне щупальце (держить перлинний жезл)
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-40, 4);
+        ctx.quadraticCurveTo(-72, -16 - cheerLift, -86, -42 - cheerLift);
+        ctx.stroke();
+
+        // Жезл регулювальника в лівому щупальці
+        ctx.save();
+        ctx.translate(-86, -42 - cheerLift);
+        ctx.rotate(-0.45 + Math.sin(state.time * 4) * 0.15);
+        roundRect(ctx, -5, -34, 10, 42, 5);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(-5, -28, 10, 10);
+        ctx.fillRect(-5, -10, 10, 10);
+        ctx.restore();
+
+        // Праве сигнальне щупальце (вказує шлях у зелену браму)
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(40, 4);
+        ctx.quadraticCurveTo(74, -14 - cheerLift, 92, -32 - cheerLift);
+        ctx.stroke();
+
+        // Зелений сигнальний диск у правому щупальці
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(96, -36 - cheerLift, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#bbf7d0';
+        ctx.stroke();
+
+        // Голова Восьминога-регулювальника
+        const headGrad = ctx.createRadialGradient(-12, -26, 8, 0, -14, 52);
+        headGrad.addColorStop(0, '#d8b4fe');
+        headGrad.addColorStop(0.55, '#a855f7');
+        headGrad.addColorStop(1, '#6b21a8');
+
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.arc(0, -14, 46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#581c87';
+        ctx.stroke();
+
+        // Кашкет регулювальника підводного руху
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.ellipse(0, -52, 42, 16, 0, Math.PI, 0);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.stroke();
+
+        // Козирок кашкета
+        roundRect(ctx, -38, -54, 76, 10, 5);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        // Золота зірочка-кокарда на кашкеті
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(0, -61, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Великі виразні очі восьминога
+        if (oct.isBlinking) {
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(-22, -16);
+          ctx.lineTo(-8, -16);
+          ctx.moveTo(8, -16);
+          ctx.lineTo(22, -16);
+          ctx.stroke();
+        } else {
+          [-15, 15].forEach((ex) => {
+            ctx.fillStyle = '#fefce8';
+            ctx.beginPath();
+            ctx.arc(ex, -16, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#3b0764';
+            ctx.stroke();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(ex - 2, -16, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(ex - 4, -18, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        // Дружня усмішка та свисток регулювальника
+        ctx.strokeStyle = '#3b0764';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        if (oct.mood === 'cheer') {
+          ctx.arc(0, -1, 13, 0.1 * Math.PI, 0.9 * Math.PI);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fill();
+        } else {
+          ctx.arc(0, -2, 11, 0.15 * Math.PI, 0.85 * Math.PI);
+        }
+        ctx.stroke();
+
+        // Сріблястий свисток на стрічці
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-18, 22);
+        ctx.lineTo(0, 36);
+        ctx.lineTo(18, 22);
+        ctx.stroke();
+
+        roundRect(ctx, -9, 32, 18, 10, 5);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fill();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawSeaCreature(c, cx, cy, scale = 1) {
+        const col = CREATURE_COLORS[c.color];
+        const r = c.r * scale;
+        const wiggle = Math.sin(state.time * 8 + c.swimPhase) * 0.14;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (c.loopBackTimer > 0) {
+          ctx.scale(-1, 1);
+        }
+        ctx.rotate(wiggle * 0.25);
+
+        // М'яка підводна тінь / підсвітка навколо істоти
+        ctx.fillStyle = 'rgba(4, 28, 44, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.72, r * 0.78, r * 0.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (c.species === 'clownfish') {
+          // Хвостовий плавець
+          ctx.save();
+          ctx.translate(-r * 0.78, 0);
+          ctx.rotate(wiggle);
+          ctx.fillStyle = col.fin;
+          ctx.strokeStyle = '#042f49';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(-r * 0.55, -r * 0.52);
+          ctx.quadraticCurveTo(-r * 0.42, 0, -r * 0.55, r * 0.52);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          // Верхній та нижній плавці
+          ctx.fillStyle = col.fin;
+          ctx.strokeStyle = '#042f49';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.05, -r * 0.55, r * 0.35, r * 0.22, -0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Тіло рибки
+          const bodyGrad = ctx.createLinearGradient(0, -r * 0.6, 0, r * 0.6);
+          bodyGrad.addColorStop(0, col.light);
+          bodyGrad.addColorStop(0.45, col.body);
+          bodyGrad.addColorStop(1, col.dark);
+
+          ctx.fillStyle = bodyGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.88, r * 0.58, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#042f49';
+          ctx.stroke();
+
+          // Контрастна перлинна смужка
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+          roundRect(ctx, -r * 0.14, -r * 0.53, r * 0.22, r * 1.06, 8);
+          ctx.fill();
+
+          // Око
+          ctx.fillStyle = '#fefce8';
+          ctx.beginPath();
+          ctx.arc(r * 0.46, -r * 0.12, r * 0.18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(r * 0.50, -r * 0.12, r * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (c.species === 'turtle') {
+          // Ласти черепашки
+          ctx.fillStyle = col.fin;
+          ctx.strokeStyle = '#042f49';
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.35, r * 0.45, r * 0.36, r * 0.18, 0.35 + wiggle, 0, Math.PI * 2);
+          ctx.ellipse(r * 0.32, r * 0.45, r * 0.38, r * 0.18, -0.35 - wiggle, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Голова
+          ctx.fillStyle = col.light;
+          ctx.beginPath();
+          ctx.arc(r * 0.85, r * 0.08, r * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(r * 0.92, r * 0.02, r * 0.07, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Куполоподібний візерунчастий панцир
+          const shellGrad = ctx.createRadialGradient(0, -r * 0.2, 6, 0, r * 0.1, r * 0.85);
+          shellGrad.addColorStop(0, col.light);
+          shellGrad.addColorStop(0.5, col.body);
+          shellGrad.addColorStop(1, col.dark);
+          ctx.fillStyle = shellGrad;
+          ctx.beginPath();
+          ctx.arc(0, r * 0.24, r * 0.78, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Обідок панцира
+          roundRect(ctx, -r * 0.82, r * 0.16, r * 1.64, r * 0.18, 8);
+          ctx.fillStyle = col.fin;
+          ctx.fill();
+          ctx.stroke();
+        } else if (c.species === 'seahorse') {
+          // Спинний плавець-крильце
+          ctx.fillStyle = col.light;
+          ctx.strokeStyle = '#042f49';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.35, 0, r * 0.26, r * 0.34, wiggle, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Тіло морського коника
+          const shGrad = ctx.createLinearGradient(0, -r * 0.8, 0, r * 0.8);
+          shGrad.addColorStop(0, col.light);
+          shGrad.addColorStop(0.5, col.body);
+          shGrad.addColorStop(1, col.dark);
+
+          ctx.fillStyle = shGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, r * 0.12, r * 0.36, r * 0.62, 0.12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Завиток хвоста знизу
+          ctx.beginPath();
+          ctx.arc(-r * 0.1, r * 0.72, r * 0.24, 0, Math.PI * 1.4);
+          ctx.lineWidth = 8;
+          ctx.strokeStyle = col.body;
+          ctx.stroke();
+
+          // Голова та трубчаста мордочка
+          ctx.fillStyle = col.body;
+          ctx.lineWidth = 2.8;
+          ctx.strokeStyle = '#042f49';
+          ctx.beginPath();
+          ctx.arc(r * 0.08, -r * 0.52, r * 0.34, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          roundRect(ctx, r * 0.28, -r * 0.60, r * 0.44, r * 0.18, 6);
+          ctx.fillStyle = col.fin;
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(r * 0.16, -r * 0.56, r * 0.08, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (c.species === 'puffer') {
+          // Риба-кулька з колючками
+          const pfGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 6, 0, 0, r * 0.82);
+          pfGrad.addColorStop(0, col.light);
+          pfGrad.addColorStop(0.55, col.body);
+          pfGrad.addColorStop(1, col.dark);
+
+          ctx.fillStyle = pfGrad;
+          ctx.strokeStyle = '#042f49';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Колючки по колу
+          for (let a = 0; a < 10; a++) {
+            const ang = (Math.PI * 2 * a) / 10;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * r * 0.72, Math.sin(ang) * r * 0.72);
+            ctx.lineTo(Math.cos(ang) * r * 0.94, Math.sin(ang) * r * 0.94);
+            ctx.stroke();
+          }
+
+          // Око і пухкі губки
+          ctx.fillStyle = '#fefce8';
+          ctx.beginPath();
+          ctx.arc(r * 0.34, -r * 0.16, r * 0.18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(r * 0.38, -r * 0.16, r * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Якщо біля істоти пливе колючий МОРСЬКИЙ ЇЖАК (знак гальмування реакції!)
+        if (c.hasUrchin) {
+          const ux = -r * 0.42;
+          const uy = -r * 0.58;
+          const ur = r * 0.34;
+
+          ctx.save();
+          ctx.translate(ux, uy);
+          ctx.rotate(state.time * 2.5);
+
+          // Голки морського їжака
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 3;
+          for (let s = 0; s < 12; s++) {
+            const sa = (Math.PI * 2 * s) / 12;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(sa) * ur * 0.6, Math.sin(sa) * ur * 0.6);
+            ctx.lineTo(Math.cos(sa) * ur * 1.35, Math.sin(sa) * ur * 1.35);
+            ctx.stroke();
+          }
+
+          // Тіло їжачка
+          ctx.fillStyle = '#1e1b4b';
+          ctx.beginPath();
+          ctx.arc(0, 0, ur * 0.75, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#f87171';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function drawParticles() {
+        state.fxParticles.forEach((pt) => {
+          const alpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          if (pt.ring) {
+            ctx.strokeStyle = pt.color;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = pt.color;
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+      }
+
+      function render() {
+        ctx.save();
+        if (state.shakeTimer > 0) {
+          const mag = state.shakeTimer * 22;
+          ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        }
+
+        drawOceanBackdrop();
+        drawTrafficLanesAndGates();
+        drawUnderwaterTrafficLight();
+        drawBubbleValve();
+        drawOctopusController();
+
+        // Морські мешканці у смугах
+        state.creatures.forEach((c) => {
+          const cy = getLaneY(c.lane) + Math.sin(state.time * 4 + c.swimPhase) * 6;
+          const sc = 0.7 + 0.3 * c.spawnScale;
+          drawSeaCreature(c, c.x, cy, sc);
+        });
+
+        // Схвалені істоти, що пропливають крізь зелену браму
+        state.passingCreatures.forEach((pc) => {
+          const t = pc.progress;
+          const ease = 1 - Math.pow(1 - t, 3);
+          const curX = pc.startX + (pc.targetX - pc.startX) * ease;
+          const curY = pc.startY + (pc.targetY - pc.startY) * ease - Math.sin(t * Math.PI) * 35;
+          drawSeaCreature(pc, curX, curY, 1.05 - 0.25 * ease);
+        });
+
+        drawParticles();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 13. ГОЛОВНИЙ ЦИКЛ 60 FPS ТА КЕРУВАННЯ UI
+      // =========================================================================
+      function gameLoop(ts) {
+        if (!state.lastTs) state.lastTs = ts;
+        const dt = Math.min(0.05, (ts - state.lastTs) / 1000);
+        state.lastTs = ts;
+
+        update(dt);
+        render();
+        requestAnimationFrame(gameLoop);
+      }
+
+      function onResize() {
+        state.w = window.innerWidth;
+        state.h = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(state.w * state.dpr);
+        canvas.height = Math.floor(state.h * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        initEcosystem();
+        applyDifficultySettings();
+      }
+
+      function refreshLabels() {
+        const d = DICT[state.lang];
+        document.getElementById('btn-g1').textContent = d.grades[0];
+        document.getElementById('btn-g2').textContent = d.grades[1];
+        document.getElementById('btn-g3').textContent = d.grades[2];
+        document.getElementById('btn-g4').textContent = d.grades[3];
+        document.getElementById('btn-next').textContent = d.next;
+        document.getElementById('btn-lang').textContent = d.lang;
+      }
+
+      document.querySelectorAll('#grade-selector .coral-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          document.querySelectorAll('#grade-selector .coral-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.grade = Number(btn.dataset.grade);
+          startFreshWave(false);
+          audio.playTrafficChime(true);
+        });
+      });
+
+      document.getElementById('btn-next').addEventListener('click', () => {
+        audio.ensure();
+        startFreshWave(true);
+      });
+
+      document.getElementById('btn-lang').addEventListener('click', () => {
+        audio.ensure();
+        state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+        refreshLabels();
+        audio.playTrafficChime(true);
+      });
+
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        audio.enabled = !audio.enabled;
+        if (audio.enabled) audio.ensure();
+        document.getElementById('svg-sound-on').style.display = audio.enabled ? 'block' : 'none';
+        document.getElementById('svg-sound-off').style.display = audio.enabled ? 'none' : 'block';
+      });
+
+      window.addEventListener('resize', onResize);
+
+      window.onload = function () {
+        onResize();
+        refreshLabels();
+        startFreshWave(false);
+        requestAnimationFrame(gameLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
