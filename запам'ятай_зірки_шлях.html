@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Star Chart Astronomer</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #050818;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  #hud {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .grade-bar {
+    display: flex;
+    gap: 8px;
+    padding: 6px;
+    border-radius: 999px;
+    background: rgba(14, 22, 54, 0.78);
+    border: 1.5px solid rgba(130, 205, 255, 0.36);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    pointer-events: auto;
+  }
+  .grade-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: rgba(255, 255, 255, 0.08);
+    color: #bde6ff;
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .grade-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+    background: rgba(110, 195, 255, 0.24);
+  }
+  .grade-btn.active {
+    background: linear-gradient(135deg, #3a86ff, #00d2ff);
+    color: #ffffff;
+    border-color: #e0fbfc;
+    box-shadow: 0 0 18px rgba(0, 210, 255, 0.72);
+    transform: scale(1.08);
+  }
+  .actions-bar {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  .ctrl-btn {
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(130, 205, 255, 0.4);
+    background: rgba(14, 22, 54, 0.82);
+    color: #dff4ff;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ctrl-btn:hover {
+    transform: translateY(-2px) scale(1.04);
+    background: rgba(58, 134, 255, 0.28);
+    border-color: #90e0ef;
+  }
+  .ctrl-btn:active {
+    transform: scale(0.96);
+  }
+  .ctrl-btn svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+  #scope-btn {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  #scope-btn.ready {
+    opacity: 1;
+    pointer-events: auto;
+  }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="grade-bar" id="grade-bar">
+    <button class="grade-btn active" data-grade="1">1</button>
+    <button class="grade-btn" data-grade="2">2</button>
+    <button class="grade-btn" data-grade="3">3</button>
+    <button class="grade-btn" data-grade="4">4</button>
+  </div>
+
+  <div class="actions-bar">
+    <button class="ctrl-btn" id="scope-btn" aria-label="Telescope View">
+      <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2 8.7 1 12c1 3.3 5.5 7 11 7s10-3.7 11-7c-1-3.3-5.5-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-6.2A2.2 2.2 0 1 0 14.2 12 2.2 2.2 0 0 0 12 9.8z"/></svg>
+    </button>
+    <button class="ctrl-btn" id="next-btn">
+      <span>далі</span>
+      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+  </div>
+</div>
+
+<canvas id="skyCanvas"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('skyCanvas');
+  const ctx = canvas.getContext('2d');
+  const gradeBtns = document.querySelectorAll('.grade-btn');
+  const scopeBtn = document.getElementById('scope-btn');
+  const nextBtn = document.getElementById('next-btn');
+
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  // Star palette (Color + Shape attributes for higher grades)
+  const STAR_PALETTE = [
+    { name: 'gold', hex: '#ffbe0b', glow: 'rgba(255, 190, 11, 0.55)' },
+    { name: 'cyan', hex: '#00f5d4', glow: 'rgba(0, 245, 212, 0.55)' },
+    { name: 'rose', hex: '#ff4d8d', glow: 'rgba(255, 77, 141, 0.55)' }
+  ];
+  const STAR_SHAPES = ['four', 'five', 'ring'];
+
+  // Game state
+  let grade = 1;
+  let nightIndex = 0;
+  let phase = 'OBSERVE'; // 'OBSERVE', 'DRAW', 'HINT', 'SHINING'
+  let phaseTimer = 0;
+  let observeDuration = 4.0;
+  let chartNodes = [];
+  let expectedOrder = [];
+  let playerOrder = [];
+  let reverseOrder = false;
+  let hoverNodeIdx = -1;
+  let activeColorCue = STAR_PALETTE[0];
+  let activeShapeCue = STAR_SHAPES[0];
+
+  // Realistic Astronomer & Large Observatory Telescope
+  const astronomer = {
+    x: 0,
+    y: 0,
+    bob: 0,
+    mood: 'wonder', // 'wonder', 'happy', 'hint', 'celebrate'
+    moodTimer: 0,
+    scopeAngle: -0.58
+  };
+
+  // Visual effects
+  const bgStars = Array.from({ length: 120 }, () => ({
+    x: Math.random(),
+    y: Math.random() * 0.8,
+    r: 0.7 + Math.random() * 1.9,
+    phase: Math.random() * Math.PI * 2,
+    speed: 1 + Math.random() * 2.4
+  }));
+  const shootingStars = [];
+  const sparkles = [];
+  const pulses = [];
+
+  // --- Web Audio Synthesizer (Zero words) ---
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playBell(freq, dur = 0.35, vol = 0.14, delay = 0) {
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const overtone = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    overtone.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    overtone.frequency.setValueAtTime(freq * 2, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(gain);
+    overtone.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + dur + 0.02);
+    overtone.stop(now + dur + 0.02);
+  }
+
+  const CELESTIAL_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98];
+
+  function playStarSelect(stepIdx) {
+    playBell(CELESTIAL_SCALE[stepIdx % CELESTIAL_SCALE.length], 0.36, 0.15, 0);
+  }
+
+  function playSoftError() {
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.linearRampToValueAtTime(170, now + 0.28);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.12, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  function playConstellationChord() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((f, i) => {
+      playBell(f, 0.55, 0.13, i * 0.07);
+    });
+  }
+
+  // --- Grade Difficulty Configuration ---
+  function getGradeConfig(g) {
+    if (g === 1) {
+      return {
+        constellationCount: 3 + (nightIndex % 2),
+        extraStars: 3,
+        observeTime: 4.4,
+        hasDecoyDrift: false,
+        dualMatch: false,
+        allowReverse: false,
+        nodeR: 23
+      };
+    }
+    if (g === 2) {
+      return {
+        constellationCount: 4 + (nightIndex % 2),
+        extraStars: 4,
+        observeTime: 3.4,
+        hasDecoyDrift: true,
+        dualMatch: false,
+        allowReverse: false,
+        nodeR: 21
+      };
+    }
+    if (g === 3) {
+      return {
+        constellationCount: 5 + (nightIndex % 3),
+        extraStars: 4,
+        observeTime: 3.2,
+        hasDecoyDrift: true,
+        dualMatch: true,
+        allowReverse: true,
+        nodeR: 19
+      };
+    }
+    return {
+      constellationCount: 7 + (nightIndex % 3),
+      extraStars: 5,
+      observeTime: 2.6,
+      hasDecoyDrift: true,
+      dualMatch: true,
+      allowReverse: true,
+      nodeR: 18
+    };
+  }
+
+  // --- Star Chart Layout ---
+  function getChartBounds() {
+    const left = Math.max(255, W * 0.28);
+    const right = W - 36;
+    const top = 84;
+    const bottom = H * 0.79;
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  }
+
+  function generateStarPositions(totalCount) {
+    const { left, right, top, bottom } = getChartBounds();
+    const padX = Math.min(72, (right - left) * 0.11);
+    const padY = Math.min(56, (bottom - top) * 0.12);
+    const minDist = Math.max(82, Math.min(130, Math.hypot(right - left, bottom - top) / (Math.sqrt(totalCount) * 2.1)));
+
+    const pts = [];
+    let attempts = 0;
+    while (pts.length < totalCount && attempts < 1600) {
+      attempts++;
+      const x = left + padX + Math.random() * Math.max(120, (right - left) - padX * 2);
+      const y = top + padY + Math.random() * Math.max(100, (bottom - top) - padY * 2);
+      const tooClose = pts.some(p => Math.hypot(p.x - x, p.y - y) < minDist);
+      if (!tooClose || attempts > 1200) {
+        pts.push({ x, y });
+      }
+    }
+    return pts;
+  }
+
+  function layoutAll() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    astronomer.x = Math.max(110, Math.min(W * 0.135, 190));
+    astronomer.y = H * 0.68;
+
+    if (chartNodes.length > 0) {
+      const pts = generateStarPositions(chartNodes.length);
+      chartNodes.forEach((n, i) => {
+        if (pts[i]) {
+          n.x = pts[i].x;
+          n.y = pts[i].y;
+        }
+      });
+    }
+  }
+
+  window.addEventListener('resize', layoutAll);
+
+  // --- Round Setup ---
+  function startNightRound(keepSameConstellation = false) {
+    const cfg = getGradeConfig(grade);
+
+    if (!keepSameConstellation) {
+      const totalNodes = cfg.constellationCount + cfg.extraStars;
+      const pts = generateStarPositions(totalNodes);
+
+      const shuffledIdx = pts.map((_, i) => i).sort(() => Math.random() - 0.5);
+      const chosenIndices = shuffledIdx.slice(0, Math.min(cfg.constellationCount, pts.length));
+      chosenIndices.sort((a, b) => pts[a].x - pts[b].x);
+
+      const chosenSet = new Set(chosenIndices);
+      const decoyCandidate = shuffledIdx.find(i => !chosenSet.has(i));
+
+      chartNodes = pts.map((pt, i) => {
+        const orderPos = chosenIndices.indexOf(i);
+        const isTarget = orderPos !== -1;
+        const cObj = STAR_PALETTE[(orderPos >= 0 ? orderPos : i) % STAR_PALETTE.length];
+        const sh = STAR_SHAPES[(orderPos >= 0 ? orderPos + nightIndex : i) % STAR_SHAPES.length];
+        return {
+          id: i,
+          x: pt.x,
+          y: pt.y,
+          r: cfg.nodeR,
+          colorObj: cObj,
+          shape: sh,
+          isTarget,
+          targetOrder: isTarget ? orderPos + 1 : null,
+          selectedOrder: null,
+          isDecoy: (cfg.hasDecoyDrift && i === decoyCandidate),
+          driftPhase: Math.random() * Math.PI * 2,
+          shake: 0
+        };
+      });
+
+      reverseOrder = cfg.allowReverse && (nightIndex % 2 === 1);
+      expectedOrder = reverseOrder ? [...chosenIndices].reverse() : [...chosenIndices];
+    } else {
+      chartNodes.forEach(n => {
+        n.selectedOrder = null;
+        n.shake = 0;
+      });
+    }
+
+    playerOrder = [];
+    phase = 'OBSERVE';
+    observeDuration = cfg.observeTime;
+    phaseTimer = observeDuration;
+    astronomer.mood = 'wonder';
+    scopeBtn.classList.remove('ready');
+
+    if (expectedOrder.length > 0) {
+      const firstNode = chartNodes[expectedOrder[0]];
+      activeColorCue = firstNode.colorObj;
+      activeShapeCue = firstNode.shape;
+    }
+
+    playBell(587.33, 0.25, 0.11, 0);
+  }
+
+  function triggerTelescopePeek() {
+    if (phase === 'OBSERVE' || phase === 'SHINING') return;
+    phase = 'HINT';
+    phaseTimer = 1.75;
+    astronomer.mood = 'hint';
+    astronomer.moodTimer = 1.75;
+    playBell(659.25, 0.28, 0.12, 0);
+  }
+
+  // --- Controls ---
+  gradeBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      ensureAudio();
+      gradeBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      grade = Number(btn.dataset.grade);
+      nightIndex = 0;
+      startNightRound(false);
+    });
+  });
+
+  scopeBtn.addEventListener('click', () => {
+    ensureAudio();
+    triggerTelescopePeek();
+  });
+
+  nextBtn.addEventListener('click', () => {
+    ensureAudio();
+    nightIndex++;
+    startNightRound(false);
+  });
+
+  // --- Pointer Interaction ---
+  function getPointer(e) {
+    const rect = canvas.getBoundingClientRect();
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    const cy = e.touches ? e.touches[0].clientY : e.clientY;
+    return { x: cx - rect.left, y: cy - rect.top };
+  }
+
+  function getRenderedNodePos(n, time) {
+    if (n.isDecoy && phase === 'DRAW') {
+      return {
+        x: n.x + Math.cos(time * 1.4 + n.driftPhase) * 14,
+        y: n.y + Math.sin(time * 1.8 + n.driftPhase) * 10
+      };
+    }
+    return { x: n.x, y: n.y };
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = getPointer(e);
+    hoverNodeIdx = -1;
+    if (phase !== 'DRAW') return;
+    const t = performance.now() * 0.001;
+    for (let i = 0; i < chartNodes.length; i++) {
+      const n = chartNodes[i];
+      const pos = getRenderedNodePos(n, t);
+      if (Math.hypot(p.x - pos.x, p.y - pos.y) <= n.r + 15) {
+        hoverNodeIdx = i;
+        break;
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const p = getPointer(e);
+
+    if (phase === 'DRAW' && Math.hypot(p.x - astronomer.x, p.y - astronomer.y) < 95) {
+      triggerTelescopePeek();
+      return;
+    }
+
+    if (phase !== 'DRAW') return;
+
+    const t = performance.now() * 0.001;
+    let clickedIdx = -1;
+    for (let i = 0; i < chartNodes.length; i++) {
+      const n = chartNodes[i];
+      const pos = getRenderedNodePos(n, t);
+      if (Math.hypot(p.x - pos.x, p.y - pos.y) <= n.r + 15) {
+        clickedIdx = i;
+        break;
+      }
+    }
+
+    if (clickedIdx === -1) return;
+    const node = chartNodes[clickedIdx];
+    if (node.selectedOrder !== null) return;
+
+    const cfg = getGradeConfig(grade);
+    const step = playerOrder.length;
+    const expectedIdx = expectedOrder[step];
+    const expectedNode = chartNodes[expectedIdx];
+
+    const matchesStar = (clickedIdx === expectedIdx);
+    const matchesAttributes = !cfg.dualMatch || (
+      node.colorObj.name === expectedNode.colorObj.name &&
+      node.shape === expectedNode.shape
+    );
+
+    const pos = getRenderedNodePos(node, t);
+    pulses.push({ x: pos.x, y: pos.y, r: 8, maxR: 52, alpha: 0.9, color: node.colorObj.hex });
+
+    if (matchesStar && matchesAttributes) {
+      playerOrder.push(clickedIdx);
+      node.selectedOrder = playerOrder.length;
+      playStarSelect(step);
+      spawnSparkles(pos.x, pos.y, node.colorObj.hex, 20);
+      astronomer.mood = 'happy';
+      astronomer.moodTimer = 0.75;
+
+      if (playerOrder.length >= expectedOrder.length) {
+        phase = 'SHINING';
+        phaseTimer = 1.9;
+        astronomer.mood = 'celebrate';
+        playConstellationChord();
+        spawnSparkles(W * 0.58, H * 0.44, '#ffbe0b', 45);
+        spawnSparkles(W * 0.58, H * 0.44, '#00f5d4', 35);
+        scopeBtn.classList.remove('ready');
+      } else if (cfg.dualMatch) {
+        const nextNode = chartNodes[expectedOrder[playerOrder.length]];
+        activeColorCue = nextNode.colorObj;
+        activeShapeCue = nextNode.shape;
+      }
+    } else {
+      node.shake = 1.0;
+      playSoftError();
+      astronomer.mood = 'hint';
+      astronomer.moodTimer = 1.4;
+      phase = 'HINT';
+      phaseTimer = 1.4;
+      scopeBtn.classList.remove('ready');
+    }
+  });
+
+  function spawnSparkles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 35 + Math.random() * 130;
+      sparkles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 20,
+        r: 2 + Math.random() * 4,
+        life: 0.5 + Math.random() * 0.45,
+        maxLife: 0.95,
+        color
+      });
+    }
+  }
+
+  // --- Update Loop ---
+  let lastNow = performance.now();
+
+  function update(dt) {
+    const t = performance.now() * 0.001;
+    astronomer.bob += dt * 2.1;
+    astronomer.scopeAngle = -0.58 + Math.sin(t * 0.9) * 0.06;
+
+    if (astronomer.moodTimer > 0) {
+      astronomer.moodTimer -= dt;
+      if (astronomer.moodTimer <= 0 && phase === 'DRAW') {
+        astronomer.mood = 'wonder';
+      }
+    }
+
+    chartNodes.forEach(n => {
+      if (n.shake > 0) n.shake = Math.max(0, n.shake - dt * 2.8);
+    });
+
+    if (phase === 'OBSERVE') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) {
+        phase = 'DRAW';
+        scopeBtn.classList.add('ready');
+        playBell(783.99, 0.25, 0.12, 0);
+      }
+    } else if (phase === 'HINT') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) {
+        chartNodes.forEach(n => {
+          n.selectedOrder = null;
+          n.shake = 0;
+        });
+        playerOrder = [];
+        phase = 'OBSERVE';
+        phaseTimer = observeDuration * 0.85;
+        if (expectedOrder.length > 0) {
+          const firstNode = chartNodes[expectedOrder[0]];
+          activeColorCue = firstNode.colorObj;
+          activeShapeCue = firstNode.shape;
+        }
+      }
+    } else if (phase === 'SHINING') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) {
+        nightIndex++;
+        startNightRound(false);
+      }
+    }
+
+    if (Math.random() < dt * 0.35 && shootingStars.length < 2) {
+      shootingStars.push({
+        x: W * (0.3 + Math.random() * 0.65),
+        y: H * (0.06 + Math.random() * 0.25),
+        vx: -260 - Math.random() * 140,
+        vy: 110 + Math.random() * 70,
+        life: 0.75,
+        maxLife: 0.75
+      });
+    }
+
+    for (let i = shootingStars.length - 1; i >= 0; i--) {
+      const s = shootingStars[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      if (s.life <= 0) shootingStars.splice(i, 1);
+    }
+
+    for (let i = sparkles.length - 1; i >= 0; i--) {
+      const sp = sparkles[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 90 * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) sparkles.splice(i, 1);
+    }
+
+    for (let i = pulses.length - 1; i >= 0; i--) {
+      const pl = pulses[i];
+      pl.r += dt * 90;
+      pl.alpha -= dt * 1.6;
+      if (pl.alpha <= 0) pulses.splice(i, 1);
+    }
+  }
+
+  // --- Rendering ---
+  function drawStarSymbol(x, y, r, shape, colorObj, highlighted) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (highlighted) {
+      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.2);
+      aura.addColorStop(0, colorObj.glow);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = colorObj.hex;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+
+    if (shape === 'four') {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.36;
+        const a = (i * Math.PI) / 4;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (shape === 'five') {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.44;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = colorObj.hex;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.15, r * 0.42, -0.25, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBigOrderBadge(x, y, r, num, isFirst) {
+    ctx.save();
+    const bx = x + r * 0.85;
+    const by = y - r * 0.85;
+    const badgeR = isFirst ? 17 : 15;
+
+    // Glowing halo around starting number "1"
+    if (isFirst) {
+      const pulseR = badgeR + 6 + Math.sin(performance.now() * 0.008) * 3;
+      ctx.fillStyle = 'rgba(255, 190, 11, 0.35)';
+      ctx.beginPath();
+      ctx.arc(bx, by, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = isFirst ? '#ffbe0b' : '#0b1736';
+    ctx.strokeStyle = isFirst ? '#ffffff' : '#ffd166';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isFirst ? '#070d21' : '#ffffff';
+    ctx.font = `900 ${isFirst ? 19 : 17}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), bx, by + 0.5);
+    ctx.restore();
+  }
+
+  function drawNightSkyAndChart(time) {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#040717');
+    sky.addColorStop(0.5, '#0c1638');
+    sky.addColorStop(0.82, '#162454');
+    sky.addColorStop(1, '#070b1c');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalAlpha = 0.11;
+    const mw = ctx.createLinearGradient(W * 0.1, H * 0.1, W * 0.9, H * 0.7);
+    mw.addColorStop(0, '#4cc9f0');
+    mw.addColorStop(0.5, '#9b5de5');
+    mw.addColorStop(1, '#ffbe0b');
+    ctx.fillStyle = mw;
+    ctx.beginPath();
+    ctx.ellipse(W * 0.56, H * 0.38, W * 0.42, H * 0.12, -0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    bgStars.forEach(s => {
+      const alpha = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(time * s.speed + s.phase));
+      ctx.fillStyle = `rgba(224, 244, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    shootingStars.forEach(st => {
+      const a = Math.max(0, st.life / st.maxLife);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 245, 190, ${a})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(st.x, st.y);
+      ctx.lineTo(st.x - st.vx * 0.08, st.y - st.vy * 0.08);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Observatory terrace & stone parapet
+    const hillY = H * 0.8;
+    ctx.fillStyle = '#091029';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, hillY);
+    ctx.quadraticCurveTo(W * 0.25, hillY - 35, W * 0.55, hillY - 10);
+    ctx.quadraticCurveTo(W * 0.82, hillY - 45, W, hillY - 15);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Star-chart frame panel
+    const b = getChartBounds();
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 18, 48, 0.55)';
+    ctx.strokeStyle = 'rgba(130, 205, 255, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(b.left, b.top, b.width, b.height, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(130, 205, 255, 0.09)';
+    ctx.lineWidth = 1;
+    for (let gx = 1; gx < 4; gx++) {
+      const x = b.left + (b.width * gx) / 4;
+      ctx.beginPath();
+      ctx.moveTo(x, b.top + 14);
+      ctx.lineTo(x, b.bottom - 14);
+      ctx.stroke();
+    }
+    for (let gy = 1; gy < 3; gy++) {
+      const y = b.top + (b.height * gy) / 3;
+      ctx.beginPath();
+      ctx.moveTo(b.left + 14, y);
+      ctx.lineTo(b.right - 14, y);
+      ctx.stroke();
+    }
+
+    if (phase === 'OBSERVE') {
+      const ratio = Math.max(0, phaseTimer / observeDuration);
+      ctx.fillStyle = '#00f5d4';
+      ctx.beginPath();
+      ctx.roundRect(b.left + 28, b.top + 10, (b.width - 56) * ratio, 6, 3);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const showSampleLines = (phase === 'OBSERVE' || phase === 'HINT');
+    const lineIndices = showSampleLines ? expectedOrder : playerOrder;
+
+    if (lineIndices.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = showSampleLines ? 'rgba(255, 224, 102, 0.78)' : 'rgba(0, 245, 212, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash(showSampleLines ? [9, 6] : []);
+      ctx.beginPath();
+      lineIndices.forEach((nodeIdx, idx) => {
+        const pos = getRenderedNodePos(chartNodes[nodeIdx], time);
+        if (idx === 0) ctx.moveTo(pos.x, pos.y);
+        else ctx.lineTo(pos.x, pos.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const cfg = getGradeConfig(grade);
+    chartNodes.forEach((n, idx) => {
+      const pos = getRenderedNodePos(n, time);
+      const shakeX = n.shake > 0 ? Math.sin(n.shake * 36) * 8 * n.shake : 0;
+      const sx = pos.x + shakeX;
+      const sy = pos.y;
+
+      const isSampleStar = showSampleLines && n.isTarget;
+      const isSelected = n.selectedOrder !== null;
+      const isHovered = (hoverNodeIdx === idx);
+
+      if (isHovered) {
+        ctx.strokeStyle = 'rgba(224, 251, 252, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, n.r + 7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const displayColor = cfg.dualMatch
+        ? n.colorObj
+        : (isSampleStar || isSelected ? STAR_PALETTE[0] : { hex: '#7aa2e3', glow: 'rgba(122,162,227,0.3)' });
+      const displayShape = cfg.dualMatch ? n.shape : 'five';
+      const glowActive = isSampleStar || isSelected || isHovered;
+
+      drawStarSymbol(sx, sy, n.r * (isHovered ? 1.12 : 1), displayShape, displayColor, glowActive);
+
+      const badgeNum = showSampleLines
+        ? (reverseOrder ? (n.isTarget ? expectedOrder.indexOf(idx) + 1 : null) : n.targetOrder)
+        : n.selectedOrder;
+
+      if (badgeNum !== null) {
+        drawBigOrderBadge(sx, sy, n.r, badgeNum, badgeNum === 1);
+      }
+    });
+
+    if (reverseOrder) {
+      const midX = b.left + b.width * 0.5;
+      const badgeY = b.top - 22;
+      ctx.save();
+      ctx.translate(midX, badgeY);
+      ctx.fillStyle = 'rgba(255, 190, 11, 0.2)';
+      ctx.strokeStyle = '#ffbe0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.5, -0.3, Math.PI * 1.35);
+      ctx.stroke();
+      ctx.fillStyle = '#ffbe0b';
+      ctx.beginPath();
+      ctx.moveTo(-6, -6);
+      ctx.lineTo(-11, -1);
+      ctx.lineTo(-4, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (cfg.dualMatch && phase === 'DRAW') {
+      const cueX = b.left + b.width * 0.5;
+      const cueY = b.bottom + 26;
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 22, 54, 0.85)';
+      ctx.strokeStyle = 'rgba(130, 205, 255, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(cueX - 30, cueY - 20, 60, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+      drawStarSymbol(cueX, cueY, 15, activeShapeCue, activeColorCue, true);
+      ctx.restore();
+    }
+  }
+
+  function drawRealisticAstronomerAndTelescope() {
+    const ax = astronomer.x;
+    const ay = astronomer.y + Math.sin(astronomer.bob) * 2.5;
+    const scale = Math.max(0.88, Math.min(1.25, H / 680));
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.scale(scale, scale);
+
+    // --- Large Equatorial Tripod & Mount ---
+    const pivotX = 44;
+    const pivotY = -12;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(22, 78, 66, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Heavy wooden/brass tripod legs
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#6f4518';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(pivotX, pivotY + 12);
+    ctx.lineTo(14, 76);
+    ctx.moveTo(pivotX, pivotY + 12);
+    ctx.lineTo(pivotX, 78);
+    ctx.moveTo(pivotX, pivotY + 12);
+    ctx.lineTo(76, 76);
+    ctx.stroke();
+
+    // Brass leg braces & spreader ring
+    ctx.strokeStyle = '#d4a373';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(26, 46);
+    ctx.lineTo(62, 46);
+    ctx.stroke();
+
+    // Equatorial mount fork & counterweight
+    ctx.fillStyle = '#2b3a4a';
+    ctx.beginPath();
+    ctx.roundRect(pivotX - 10, pivotY - 4, 20, 22, 5);
+    ctx.fill();
+
+    // --- Large Refractor Telescope Tube ---
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(astronomer.scopeAngle);
+
+    // Main optical tube (long, tapered barrel with shaded cylindrical lighting)
+    const barrelGrad = ctx.createLinearGradient(0, -16, 0, 16);
+    barrelGrad.addColorStop(0, '#5c6b73');
+    barrelGrad.addColorStop(0.28, '#e9ecef');
+    barrelGrad.addColorStop(0.65, '#adb5bd');
+    barrelGrad.addColorStop(1, '#343a40');
+
+    ctx.fillStyle = barrelGrad;
+    ctx.strokeStyle = '#212529';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-42, -11, 108, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Objective lens dew shield & glass lens at upper/front end
+    const shieldGrad = ctx.createLinearGradient(0, -19, 0, 19);
+    shieldGrad.addColorStop(0, '#495057');
+    shieldGrad.addColorStop(0.35, '#dee2e6');
+    shieldGrad.addColorStop(1, '#212529');
+    ctx.fillStyle = shieldGrad;
+    ctx.beginPath();
+    ctx.roundRect(58, -14, 24, 28, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Blue-coated objective lens reflection
+    ctx.fillStyle = '#48cae4';
+    ctx.beginPath();
+    ctx.ellipse(82, 0, 3.5, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brass mounting rings & finder scope
+    ctx.fillStyle = '#d4a373';
+    ctx.fillRect(-16, -13, 7, 26);
+    ctx.fillRect(34, -13, 7, 26);
+
+    // Eyepiece & focuser assembly at rear
+    ctx.fillStyle = '#212529';
+    ctx.fillRect(-54, -7, 13, 14);
+    ctx.fillStyle = '#d4a373';
+    ctx.fillRect(-62, -5, 9, 10);
+
+    // Smaller brass finder scope mounted parallel on top
+    ctx.fillStyle = '#c9974c';
+    ctx.beginPath();
+    ctx.roundRect(-14, -21, 44, 7, 3);
+    ctx.fill();
+
+    ctx.restore();
+
+    // --- Realistic Astronomer Character (Standing beside eyepiece) ---
+    // Trousers & boots
+    ctx.fillStyle = '#1d2d44';
+    ctx.beginPath();
+    ctx.roundRect(-16, 26, 13, 46, 5);
+    ctx.roundRect(2, 26, 13, 46, 5);
+    ctx.fill();
+
+    // Leather boots
+    ctx.fillStyle = '#3b2314';
+    ctx.beginPath();
+    ctx.roundRect(-18, 64, 16, 12, 4);
+    ctx.roundRect(1, 64, 16, 12, 4);
+    ctx.fill();
+
+    // Dark wool observatory coat with realistic lapel & shading
+    const coatGrad = ctx.createLinearGradient(-22, -14, 22, 34);
+    coatGrad.addColorStop(0, '#274060');
+    coatGrad.addColorStop(0.55, '#1b2a4a');
+    coatGrad.addColorStop(1, '#0d1321');
+    ctx.fillStyle = coatGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, -12);
+    ctx.lineTo(18, -12);
+    ctx.lineTo(23, 32);
+    ctx.lineTo(-23, 32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Coat collar & brass buttons
+    ctx.fillStyle = '#335c67';
+    ctx.beginPath();
+    ctx.moveTo(-10, -12);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(10, -12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#e9c46a';
+    [4, 14, 24].forEach(by => {
+      ctx.beginPath();
+      ctx.arc(4, by, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Arm reaching toward telescope focuser
+    ctx.strokeStyle = '#1b2a4a';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(10, -6);
+    ctx.lineTo(24, 4);
+    ctx.lineTo(14, 14);
+    ctx.stroke();
+
+    // Gloved / skin hand
+    ctx.fillStyle = '#e8b494';
+    ctx.beginPath();
+    ctx.arc(13, 15, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Neck & head with natural skin tones
+    ctx.fillStyle = '#d99e7a';
+    ctx.fillRect(-5, -18, 10, 8);
+
+    const headGrad = ctx.createRadialGradient(-2, -34, 3, 0, -32, 18);
+    headGrad.addColorStop(0, '#f3c6a5');
+    headGrad.addColorStop(0.75, '#df9f79');
+    headGrad.addColorStop(1, '#b57452');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.ellipse(1, -32, 15.5, 17.5, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#8d553a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Nose & ear
+    ctx.fillStyle = '#cf8d67';
+    ctx.beginPath();
+    ctx.moveTo(15, -33);
+    ctx.lineTo(20, -28);
+    ctx.lineTo(14, -27);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#d99e7a';
+    ctx.beginPath();
+    ctx.ellipse(-8, -31, 4, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Realistic eye & eyebrow
+    ctx.strokeStyle = '#2b1d14';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(4, -39);
+    ctx.lineTo(12, -40);
+    ctx.stroke();
+
+    ctx.fillStyle = '#1c1411';
+    ctx.beginPath();
+    ctx.arc(9, -34, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(9.8, -34.8, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth expression
+    ctx.strokeStyle = '#5c3424';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (astronomer.mood === 'hint') {
+      ctx.arc(11, -23, 2.8, 0, Math.PI * 2);
+    } else {
+      ctx.arc(10, -25, 4.5, 0.1 * Math.PI, 0.75 * Math.PI);
+    }
+    ctx.stroke();
+
+    // Brown hair & classic astronomer cap with brim
+    ctx.fillStyle = '#3a2416';
+    ctx.beginPath();
+    ctx.arc(-1, -35, 16, Math.PI * 0.85, Math.PI * 1.95);
+    ctx.fill();
+
+    ctx.fillStyle = '#1d2d44';
+    ctx.beginPath();
+    ctx.ellipse(1, -46, 17, 7, -0.06, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#14213d';
+    ctx.beginPath();
+    ctx.ellipse(8, -45, 16, 4.2, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    pulses.forEach(pl => {
+      ctx.save();
+      ctx.strokeStyle = pl.color;
+      ctx.globalAlpha = Math.max(0, pl.alpha);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    sparkles.forEach(sp => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastNow) / 1000);
+    lastNow = now;
+
+    update(dt);
+
+    const t = now * 0.001;
+    drawNightSkyAndChart(t);
+    drawRealisticAstronomerAndTelescope();
+    drawEffects();
+
+    requestAnimationFrame(frame);
+  }
+
+  layoutAll();
+  startNightRound(false);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
