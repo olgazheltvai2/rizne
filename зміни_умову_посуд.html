@@ -1,0 +1,1961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Story Pattern Studio</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    background: #1f1610;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+
+  #app {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* ==================== LIVING LAYERED BACKGROUNDS ==================== */
+  #world-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  #world-bg svg.scene-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  @keyframes swaySlow {
+    0%, 100% { transform: rotate(-2.2deg); }
+    50% { transform: rotate(2.2deg); }
+  }
+  @keyframes swayLamp {
+    0%, 100% { transform: rotate(-1.6deg); }
+    50% { transform: rotate(1.6deg); }
+  }
+  @keyframes swayKelp {
+    0%, 100% { transform: skewX(-4deg) rotate(-1.5deg); }
+    50% { transform: skewX(4deg) rotate(1.5deg); }
+  }
+  @keyframes shimmerRay {
+    0%, 100% { opacity: 0.14; transform: skewX(-6deg) translateX(0); }
+    50% { opacity: 0.28; transform: skewX(-2deg) translateX(14px); }
+  }
+  @keyframes causticDance {
+    0%, 100% { opacity: 0.16; transform: scaleX(1) translateX(0); }
+    50% { opacity: 0.34; transform: scaleX(1.08) translateX(18px); }
+  }
+  @keyframes floatMote {
+    0% { transform: translate(0, 0) scale(0.8); opacity: 0.15; }
+    50% { transform: translate(22px, -28px) scale(1.15); opacity: 0.72; }
+    100% { transform: translate(42px, -54px) scale(0.75); opacity: 0.1; }
+  }
+  @keyframes riseBubble {
+    0% { transform: translateY(0) translateX(0) scale(0.7); opacity: 0; }
+    20% { opacity: 0.65; }
+    80% { opacity: 0.45; }
+    100% { transform: translateY(-280px) translateX(-18px) scale(1.15); opacity: 0; }
+  }
+  @keyframes bulbGlow {
+    0%, 100% { opacity: 0.78; }
+    50% { opacity: 1; }
+  }
+
+  .anim-sway { transform-box: fill-box; transform-origin: top center; animation: swaySlow 6.5s ease-in-out infinite; }
+  .anim-lamp { transform-box: fill-box; transform-origin: top center; animation: swayLamp 5.2s ease-in-out infinite; }
+  .anim-kelp { transform-box: fill-box; transform-origin: bottom center; animation: swayKelp 5.5s ease-in-out infinite; }
+  .anim-ray { animation: shimmerRay 7s ease-in-out infinite; }
+  .anim-caustic { animation: causticDance 6s ease-in-out infinite; }
+  .anim-bulb { animation: bulbGlow 3.6s ease-in-out infinite; }
+
+  /* ==================== MINIMALIST TOP HUD (ZERO TEXT) ==================== */
+  #top-bar {
+    position: relative;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: clamp(8px, 1.3vh, 15px) clamp(14px, 2vw, 26px) 0;
+    pointer-events: none;
+  }
+
+  .bar-group {
+    display: flex;
+    align-items: center;
+    gap: clamp(6px, 0.8vw, 12px);
+    pointer-events: auto;
+  }
+
+  .hud-btn {
+    position: relative;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 0;
+    outline: none;
+    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, filter 0.2s ease;
+  }
+
+  .hud-btn:hover { transform: translateY(-2px) scale(1.06); }
+  .hud-btn:active { transform: translateY(1px) scale(0.95); }
+
+  /* Level Star Buttons */
+  .level-btn {
+    height: clamp(36px, 4.8vh, 46px);
+    padding: 0 clamp(9px, 1vw, 14px);
+    gap: 2px;
+    background: linear-gradient(180deg, rgba(68, 44, 28, 0.82) 0%, rgba(42, 26, 16, 0.92) 100%);
+    border: 2px solid rgba(235, 198, 145, 0.55);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(255, 240, 210, 0.25);
+  }
+
+  .level-btn.active {
+    background: linear-gradient(180deg, #ffd978 0%, #e09a24 65%, #b8710c 100%);
+    border-color: #fff3c4;
+    box-shadow: 0 0 16px rgba(255, 205, 80, 0.65), 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 2px 3px rgba(255, 255, 230, 0.85);
+    transform: translateY(-1px) scale(1.06);
+  }
+
+  .level-btn svg.star-icon {
+    width: clamp(14px, 1.9vh, 20px);
+    height: clamp(14px, 1.9vh, 20px);
+  }
+
+  /* World Selector & Utility Buttons */
+  .icon-btn {
+    width: clamp(38px, 5vh, 48px);
+    height: clamp(38px, 5vh, 48px);
+    background: linear-gradient(180deg, rgba(68, 44, 28, 0.82) 0%, rgba(42, 26, 16, 0.92) 100%);
+    border: 2px solid rgba(235, 198, 145, 0.55);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(255, 240, 210, 0.25);
+  }
+
+  .icon-btn.active-world {
+    background: linear-gradient(180deg, #ffe299 0%, #d99429 100%);
+    border-color: #fff5d1;
+    box-shadow: 0 0 14px rgba(255, 210, 100, 0.65), 0 4px 12px rgba(0, 0, 0, 0.35);
+    transform: scale(1.08);
+  }
+
+  .icon-btn.next-btn {
+    width: clamp(48px, 6.2vh, 58px);
+    background: linear-gradient(180deg, #7be067 0%, #3da33c 65%, #277828 100%);
+    border-color: #d4f7c8;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38), inset 0 2px 3px rgba(235, 255, 230, 0.75);
+  }
+
+  .icon-btn svg {
+    width: 60%;
+    height: 60%;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  }
+
+  .hud-divider {
+    width: 2px;
+    height: clamp(22px, 3vh, 30px);
+    background: rgba(255, 240, 210, 0.3);
+    border-radius: 2px;
+    margin: 0 2px;
+  }
+
+  /* ==================== MAIN WIDESCREEN STAGE ==================== */
+  #stage {
+    position: relative;
+    z-index: 10;
+    flex: 1;
+    width: 100%;
+    max-width: 1380px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: clamp(2px, 0.5vh, 6px) clamp(16px, 3vw, 48px) clamp(10px, 1.5vh, 18px);
+  }
+
+  /* ==================== PHYSICAL SHELVES & LEDGES ==================== */
+  .shelf-zone {
+    position: relative;
+    width: min(88vw, 1080px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Items sit FLUSH on the top edge of the shelf plank (zero floating!) */
+  .shelf-items-row {
+    position: relative;
+    z-index: 4;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-evenly;
+    padding: 0 clamp(20px, 3.5vw, 56px);
+    height: clamp(112px, 21.5vh, 168px);
+    margin-bottom: -4px; /* Contact shadow kisses shelf surface */
+  }
+
+  .shelf-plank {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: clamp(20px, 2.8vh, 28px);
+    border-radius: 6px 6px 10px 10px;
+    transition: background 0.35s ease, box-shadow 0.35s ease;
+  }
+
+  /* Brackets under shelves */
+  .shelf-plank::before, .shelf-plank::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    width: clamp(16px, 1.8vw, 24px);
+    height: clamp(14px, 2vh, 22px);
+    border-radius: 0 0 8px 8px;
+    background: linear-gradient(180deg, #2b2420 0%, #171210 100%);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45);
+  }
+  .shelf-plank::before { left: 7.5%; }
+  .shelf-plank::after { right: 7.5%; }
+
+  /* World 0: Thick Grained Dark-Oak Wall Shelves */
+  body[data-world="0"] .shelf-plank {
+    background:
+      repeating-linear-gradient(90deg, rgba(255,215,170,0.06) 0px, rgba(255,215,170,0.06) 24px, transparent 24px, transparent 58px),
+      linear-gradient(180deg, #9c6234 0%, #754420 26%, #573014 78%, #3d200c 100%);
+    border-top: 2px solid #c28551;
+    box-shadow: 0 10px 22px rgba(18, 8, 2, 0.55), inset 0 -3px 5px rgba(25, 10, 2, 0.65);
+  }
+
+  /* World 1: Veined Cream Marble Shelves with Brass Trim */
+  body[data-world="1"] .shelf-plank {
+    background:
+      linear-gradient(115deg, transparent 20%, rgba(165,155,142,0.18) 25%, transparent 32%, transparent 62%, rgba(165,155,142,0.16) 68%, transparent 74%),
+      linear-gradient(180deg, #faf4eb 0%, #ede3d5 48%, #d4c6b4 88%, #b8a792 100%);
+    border-top: 2px solid #ffffff;
+    border-bottom: 3px solid #c99b44;
+    box-shadow: 0 10px 22px rgba(45, 32, 18, 0.35), inset 0 2px 4px rgba(255, 255, 255, 0.85);
+  }
+  body[data-world="1"] .shelf-plank::before,
+  body[data-world="1"] .shelf-plank::after {
+    background: linear-gradient(180deg, #d9ab50 0%, #996f22 100%);
+  }
+
+  /* World 2: Weathered Cedar Potting Shelves */
+  body[data-world="2"] .shelf-plank {
+    background:
+      repeating-linear-gradient(90deg, rgba(40,22,10,0.09) 0px, rgba(40,22,10,0.09) 18px, transparent 18px, transparent 46px),
+      linear-gradient(180deg, #b07a4f 0%, #8c5a34 38%, #6b4122 85%, #4d2d15 100%);
+    border-top: 2px solid #cfa074;
+    box-shadow: 0 10px 22px rgba(12, 24, 10, 0.5), inset 0 -3px 5px rgba(30, 16, 6, 0.5);
+  }
+
+  /* World 3: Sculpted Natural Sandstone/Coral Ledge Dusted with Sand */
+  body[data-world="3"] .shelf-plank {
+    border-radius: 16px 16px 22px 22px;
+    background:
+      radial-gradient(ellipse at 20% 25%, rgba(255,236,186,0.45) 0%, transparent 32%),
+      radial-gradient(ellipse at 72% 20%, rgba(255,236,186,0.38) 0%, transparent 28%),
+      linear-gradient(180deg, #e8c996 0%, #c79a66 36%, #966844 76%, #69432b 100%);
+    border-top: 2px solid #f7e1b5;
+    box-shadow: 0 12px 24px rgba(3, 24, 42, 0.55), inset 0 -4px 8px rgba(45, 24, 12, 0.5);
+  }
+  body[data-world="3"] .shelf-plank::before,
+  body[data-world="3"] .shelf-plank::after {
+    display: none;
+  }
+
+  /* ==================== SLOTS, COASTERS & VERTICAL ALIGNMENT GUIDE ==================== */
+  .model-slot, .work-slot {
+    position: relative;
+    width: clamp(104px, 13vw, 160px);
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  /* Active column vertical glowing alignment guide */
+  .work-slot .align-beam {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4px;
+    height: clamp(135px, 24vh, 210px);
+    background: linear-gradient(180deg, rgba(255, 240, 175, 0.0) 0%, rgba(255, 240, 175, 0.65) 35%, rgba(255, 240, 175, 0.85) 100%);
+    border-radius: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.28s ease;
+    z-index: 1;
+    filter: drop-shadow(0 0 8px rgba(255, 225, 110, 0.9));
+  }
+
+  .work-slot.active-target .align-beam {
+    opacity: 1;
+    animation: beamPulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes beamPulse {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.95; }
+  }
+
+  /* Surface Coasters / Doilies / Slate / Sand Spots (flat on the shelf) */
+  .slot-pad {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: clamp(82px, 10vw, 122px);
+    height: clamp(18px, 2.5vh, 24px);
+    border-radius: 50%;
+    cursor: pointer;
+    z-index: 2;
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  }
+
+  /* World-specific coaster textures */
+  body[data-world="0"] .slot-pad {
+    background: radial-gradient(ellipse at center, rgba(224, 198, 162, 0.72) 0%, rgba(168, 134, 94, 0.65) 85%, transparent 100%);
+    border: 2px dashed rgba(255, 238, 208, 0.75);
+  }
+  body[data-world="1"] .slot-pad {
+    background: radial-gradient(ellipse at center, rgba(255, 250, 240, 0.85) 0%, rgba(235, 222, 202, 0.7) 85%, transparent 100%);
+    border: 2.5px dotted rgba(201, 155, 68, 0.85);
+  }
+  body[data-world="2"] .slot-pad {
+    background: radial-gradient(ellipse at center, rgba(96, 104, 110, 0.82) 0%, rgba(58, 64, 70, 0.88) 85%, transparent 100%);
+    border: 2px solid rgba(185, 202, 175, 0.55);
+  }
+  body[data-world="3"] .slot-pad {
+    background: radial-gradient(ellipse at center, rgba(255, 236, 178, 0.65) 0%, rgba(205, 164, 105, 0.5) 85%, transparent 100%);
+    border: 2px dashed rgba(180, 252, 248, 0.78);
+  }
+
+  .work-slot.active-target .slot-pad {
+    box-shadow: 0 0 18px rgba(255, 228, 115, 0.95), inset 0 0 10px rgba(255, 245, 190, 0.85);
+    border-color: #fff4b8;
+    animation: padPulse 1.5s ease-in-out infinite;
+  }
+
+  .work-slot.drag-over .slot-pad {
+    transform: translateX(-50%) scale(1.16);
+    box-shadow: 0 0 24px rgba(145, 255, 145, 0.95);
+    border-color: #b8ffb8;
+  }
+
+  .work-slot.filled .slot-pad {
+    animation: none;
+    box-shadow: none;
+    opacity: 0.75;
+  }
+
+  @keyframes padPulse {
+    0%, 100% { transform: translateX(-50%) scale(1); }
+    50% { transform: translateX(-50%) scale(1.08); }
+  }
+
+  /* ==================== LARGE REALISTIC STORY OBJECTS ==================== */
+  .story-item {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: bottom center;
+    pointer-events: none;
+  }
+
+  /* Grounded soft dark contact shadow directly under every object's base */
+  .story-item::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 72%;
+    height: 11px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(15, 8, 3, 0.58) 0%, rgba(15, 8, 3, 0.24) 55%, transparent 80%);
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  /* Prominent Big (~138px on 1080p/900p) & Clear Small (~60% of Big) */
+  .story-item.size-big {
+    width: clamp(98px, 12.2vw, 148px);
+    height: clamp(98px, 19.2vh, 148px);
+  }
+
+  .story-item.size-small {
+    width: clamp(58px, 7.2vw, 88px);
+    height: clamp(58px, 11.4vh, 88px);
+  }
+
+  .story-item svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.22));
+  }
+
+  .story-item.land-pop {
+    animation: settleSquash 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .story-item.celebrate-bounce {
+    animation: joyBounce 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) infinite alternate;
+  }
+
+  @keyframes settleSquash {
+    0% { transform: scale(1.18, 0.78); }
+    40% { transform: scale(0.92, 1.1); }
+    72% { transform: scale(1.03, 0.97); }
+    100% { transform: scale(1, 1); }
+  }
+
+  @keyframes joyBounce {
+    0% { transform: translateY(0) scale(1, 1); }
+    100% { transform: translateY(-16px) scale(1.05, 1.05); }
+  }
+
+  /* ==================== THEMED VISUAL RULE MEDALLION ==================== */
+  #rule-banner {
+    position: relative;
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(12px, 2vw, 28px);
+    height: clamp(58px, 9.6vh, 82px);
+    width: 100%;
+  }
+
+  .rule-medallion {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(6px, 0.9vw, 12px);
+    height: clamp(52px, 8.6vh, 74px);
+    padding: 0 clamp(14px, 1.8vw, 24px);
+    border-radius: 999px;
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  /* World-styled rule plaques */
+  body[data-world="0"] .rule-medallion {
+    background: linear-gradient(180deg, #5e381c 0%, #3d220e 100%);
+    border: 2.5px solid #e0a958;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45), inset 0 2px 4px rgba(255, 224, 168, 0.35);
+  }
+  body[data-world="1"] .rule-medallion {
+    background: linear-gradient(180deg, #f7efe2 0%, #e3d3bc 100%);
+    border: 2.5px solid #c99b44;
+    box-shadow: 0 6px 16px rgba(45, 28, 12, 0.32), inset 0 2px 4px rgba(255, 255, 255, 0.9);
+  }
+  body[data-world="2"] .rule-medallion {
+    background: linear-gradient(180deg, #2d3d2c 0%, #1c281c 100%);
+    border: 2.5px solid #9ec488;
+    box-shadow: 0 6px 16px rgba(8, 20, 8, 0.45), inset 0 2px 4px rgba(210, 245, 195, 0.25);
+  }
+  body[data-world="3"] .rule-medallion {
+    background: linear-gradient(180deg, #165973 0%, #0d3a52 100%);
+    border: 2.5px solid #8ce8e4;
+    box-shadow: 0 6px 16px rgba(2, 20, 36, 0.5), inset 0 2px 4px rgba(190, 255, 252, 0.3);
+  }
+
+  .rule-medallion.hint-pulse {
+    animation: hintPulse 0.85s ease-in-out;
+  }
+
+  @keyframes hintPulse {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    20% { transform: scale(1.14) rotate(-4deg); box-shadow: 0 0 26px rgba(255, 225, 100, 0.95); }
+    45% { transform: scale(1.14) rotate(4deg); box-shadow: 0 0 26px rgba(255, 225, 100, 0.95); }
+    70% { transform: scale(1.08) rotate(-2deg); }
+  }
+
+  .rule-icon-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 76%;
+  }
+
+  .rule-icon-wrap svg {
+    height: 100%;
+    width: auto;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+  }
+
+  .rule-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rule-arrow svg {
+    width: clamp(20px, 2.4vw, 30px);
+    height: auto;
+  }
+
+  /* ==================== BOTTOM WORKBENCH / COUNTERTOP TRAY ==================== */
+  #choice-tray-wrap {
+    position: relative;
+    z-index: 15;
+    width: min(94vw, 1200px);
+    height: clamp(114px, 20.5vh, 162px);
+    padding: 0 clamp(14px, 2vw, 28px) clamp(10px, 1.4vh, 16px);
+    border-radius: 22px 22px 14px 14px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: clamp(6px, 1vw, 14px);
+    flex-wrap: nowrap;
+  }
+
+  /* Physical countertop surfaces */
+  body[data-world="0"] #choice-tray-wrap {
+    background:
+      repeating-linear-gradient(90deg, rgba(255,215,170,0.05) 0px, rgba(255,215,170,0.05) 36px, transparent 36px, transparent 84px),
+      linear-gradient(180deg, rgba(94, 56, 28, 0.92) 0%, rgba(62, 34, 15, 0.97) 68%, rgba(44, 23, 9, 0.99) 100%);
+    border-top: 3px solid #c98c55;
+    border-bottom: 5px solid #2b1507;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), inset 0 6px 14px rgba(25, 10, 2, 0.45);
+  }
+
+  body[data-world="1"] #choice-tray-wrap {
+    background:
+      repeating-linear-gradient(90deg, rgba(165,105,52,0.16) 0px, rgba(165,105,52,0.16) 28px, rgba(215,158,98,0.14) 28px, rgba(215,158,98,0.14) 56px),
+      linear-gradient(180deg, rgba(214, 164, 110, 0.95) 0%, rgba(178, 124, 72, 0.98) 72%, rgba(142, 94, 48, 1) 100%);
+    border-top: 3px solid #f5dbb8;
+    border-bottom: 5px solid #8a5624;
+    box-shadow: 0 12px 26px rgba(45, 24, 8, 0.42), inset 0 4px 10px rgba(85, 48, 18, 0.25);
+  }
+
+  body[data-world="2"] #choice-tray-wrap {
+    background:
+      repeating-linear-gradient(90deg, rgba(35,20,8,0.08) 0px, rgba(35,20,8,0.08) 26px, transparent 26px, transparent 60px),
+      linear-gradient(180deg, rgba(118, 84, 54, 0.94) 0%, rgba(82, 54, 32, 0.98) 72%, rgba(56, 36, 20, 1) 100%);
+    border-top: 3px solid #aeb8b4; /* Zinc trim */
+    border-bottom: 5px solid #382210;
+    box-shadow: 0 12px 26px rgba(10, 22, 8, 0.5), inset 0 5px 12px rgba(25, 14, 5, 0.4);
+  }
+
+  body[data-world="3"] #choice-tray-wrap {
+    background:
+      repeating-linear-gradient(90deg, rgba(255,235,195,0.06) 0px, rgba(255,235,195,0.06) 32px, transparent 32px, transparent 74px),
+      linear-gradient(180deg, rgba(96, 74, 54, 0.92) 0%, rgba(64, 48, 34, 0.97) 70%, rgba(40, 29, 20, 0.99) 100%);
+    border-top: 3px solid #c9ab85;
+    border-bottom: 5px solid #1f140c;
+    box-shadow: 0 12px 28px rgba(2, 18, 32, 0.58), inset 0 5px 14px rgba(18, 12, 6, 0.45);
+  }
+
+  /* Individual Selectable Item Resting Directly on the Countertop */
+  .tray-option {
+    position: relative;
+    flex: 0 1 clamp(82px, 10.2vw, 126px);
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;
+    border-radius: 16px;
+    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.18s ease;
+  }
+
+  .tray-option:hover {
+    transform: translateY(-5px) scale(1.05);
+    filter: brightness(1.06);
+  }
+
+  .tray-option.wobble-wrong {
+    animation: rubberWobble 0.48s ease-in-out;
+  }
+
+  @keyframes rubberWobble {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    20% { transform: translateX(-9px) rotate(-6deg); }
+    45% { transform: translateX(8px) rotate(5deg); }
+    70% { transform: translateX(-5px) rotate(-3deg); }
+  }
+
+  /* Tray items are slightly scaled to fit up to 9 cleanly while staying large & distinct */
+  .tray-option .story-item.size-big {
+    width: clamp(78px, 9.6vw, 120px);
+    height: clamp(78px, 15.6vh, 120px);
+  }
+  .tray-option .story-item.size-small {
+    width: clamp(46px, 5.7vw, 72px);
+    height: clamp(46px, 9.2vh, 72px);
+  }
+
+  /* Drag Ghost */
+  #drag-ghost {
+    position: fixed;
+    z-index: 100;
+    pointer-events: none;
+    transform: translate(-50%, -62%) scale(1.08) rotate(-3deg);
+    filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.42));
+    display: none;
+  }
+  #drag-ghost .story-item::after { display: none; }
+
+  /* Particle FX Layer */
+  #fx-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .fx-particle {
+    position: absolute;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+</style>
+</head>
+<body data-world="0">
+<div id="app">
+  <!-- Rich Layered Animated Background -->
+  <div id="world-bg"></div>
+
+  <!-- Minimalist Zero-Text HUD -->
+  <header id="top-bar">
+    <div class="bar-group" id="level-selector"></div>
+    <div class="bar-group" id="right-controls">
+      <div class="bar-group" id="world-selector"></div>
+      <div class="hud-divider"></div>
+      <button class="hud-btn icon-btn" id="btn-sound" aria-label="Sound"></button>
+      <button class="hud-btn icon-btn next-btn" id="btn-next" aria-label="Next"></button>
+    </div>
+  </header>
+
+  <!-- Main Widescreen Stage -->
+  <main id="stage">
+    <!-- Top Shelf (Example Row) -->
+    <section class="shelf-zone" id="model-zone">
+      <div class="shelf-items-row" id="model-row"></div>
+      <div class="shelf-plank"></div>
+    </section>
+
+    <!-- Visual Rule Medallion(s) -->
+    <section id="rule-banner"></section>
+
+    <!-- Bottom Shelf (Answer Row) -->
+    <section class="shelf-zone" id="work-zone">
+      <div class="shelf-items-row" id="work-row"></div>
+      <div class="shelf-plank"></div>
+    </section>
+
+    <!-- Bottom Countertop Selection Tray -->
+    <section id="choice-tray-wrap"></section>
+  </main>
+
+  <div id="drag-ghost"></div>
+  <div id="fx-layer"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. WEB AUDIO ENGINE (Ceramic/Wood Clinks, Harp Chimes, Boing, Fanfares)
+     ========================================================================= */
+  const AudioEngine = (() => {
+    let ctx = null;
+    let enabled = true;
+
+    function unlock() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    }
+
+    function tone(freq, dur, type = 'sine', vol = 0.14, delay = 0, slideTo = null) {
+      if (!enabled) return;
+      unlock();
+      if (!ctx) return;
+
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+    }
+
+    const HARP_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+
+    return {
+      unlock,
+      toggle() {
+        enabled = !enabled;
+        if (enabled) tone(660, 0.12, 'triangle', 0.12);
+        return enabled;
+      },
+      uiClick() {
+        tone(460, 0.06, 'triangle', 0.09, 0, 560);
+      },
+      pickup() {
+        tone(360, 0.08, 'sine', 0.1, 0, 520);
+      },
+      correct(stepIdx) {
+        const f = HARP_SCALE[stepIdx % HARP_SCALE.length];
+        // Soft ceramic/wood clink + ascending harp chime
+        tone(980, 0.045, 'sine', 0.08, 0, 720);
+        tone(f, 0.34, 'triangle', 0.16, 0.02);
+        tone(f * 2, 0.24, 'sine', 0.06, 0.04);
+      },
+      wrong() {
+        // Playful soft spring boing
+        tone(240, 0.22, 'sine', 0.14, 0, 145);
+        tone(175, 0.2, 'triangle', 0.09, 0.06, 210);
+      },
+      celebrate(styleIdx) {
+        if (styleIdx === 0) {
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+            tone(f, 0.38, 'triangle', 0.15, i * 0.085);
+            tone(f * 1.5, 0.26, 'sine', 0.06, i * 0.085 + 0.02);
+          });
+        } else if (styleIdx === 1) {
+          [587.33, 739.99, 880, 1174.66, 880, 1174.66].forEach((f, i) => {
+            tone(f, 0.24, 'sine', 0.14, i * 0.075);
+          });
+        } else {
+          [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, i) => {
+            tone(f, 0.42, 'triangle', 0.13, i * 0.07);
+          });
+        }
+      }
+    };
+  })();
+
+  /* =========================================================================
+     2. 4 WORLDS & RICH AUTHENTIC COLOR PALETTES (3 Forms x 3 Colors x 2 Sizes)
+     ========================================================================= */
+  const WORLDS = [
+    {
+      id: 0, // Cozy Ceramic & Tea Workshop
+      forms: ['teapot', 'teacup', 'pitcher'],
+      colors: ['cobalt', 'terracotta', 'honey'],
+      palettes: {
+        cobalt:     { main: '#2b6cb8', light: '#6fb0f5', mid: '#1f5396', dark: '#14386b', deep: '#0b2042', accent: '#d6ecff' },
+        terracotta: { main: '#c94c38', light: '#f28772', mid: '#a83624', dark: '#7d2214', deep: '#4f1208', accent: '#ffe0d6' },
+        honey:      { main: '#e0a028', light: '#ffd875', mid: '#c48314', dark: '#8f5a08', deep: '#593603', accent: '#fff5cc' }
+      }
+    },
+    {
+      id: 1, // Sunlit Artisan Patisserie
+      forms: ['cupcake', 'donut', 'tartlet'],
+      colors: ['berry', 'lemon', 'pistachio'],
+      palettes: {
+        berry:     { main: '#d43552', light: '#ff7a92', mid: '#b0213d', dark: '#801228', deep: '#4d0816', accent: '#ffd9e1' },
+        lemon:     { main: '#f2be24', light: '#ffea80', mid: '#d99e0f', dark: '#a67205', deep: '#6b4702', accent: '#fff9d6' },
+        pistachio: { main: '#6cb854', light: '#a9e892', mid: '#4e9638', dark: '#316b20', deep: '#1b4210', accent: '#e4ffdb' }
+      }
+    },
+    {
+      id: 2, // Victorian Botanical Greenhouse
+      forms: ['tulip', 'cactus', 'blossomtree'],
+      colors: ['ruby', 'purple', 'sunny'],
+      palettes: {
+        ruby:   { main: '#db3248', light: '#ff7d8e', mid: '#b51d32', dark: '#820f20', deep: '#4d0611', accent: '#ffd6dc' },
+        purple: { main: '#8246c9', light: '#be8cff', mid: '#632ca8', dark: '#43187d', deep: '#270b4f', accent: '#ecd9ff' },
+        sunny:  { main: '#f5b822', light: '#ffe67d', mid: '#d4950d', dark: '#9c6804', deep: '#613e01', accent: '#fff6cc' }
+      }
+    },
+    {
+      id: 3, // Sunlit Coral Reef Grotto
+      forms: ['scallop', 'amphora', 'seastar'],
+      colors: ['coral', 'sapphire', 'amber'],
+      palettes: {
+        coral:    { main: '#eb5746', light: '#ff9687', mid: '#c93c2c', dark: '#942418', deep: '#5c120a', accent: '#ffe0db' },
+        sapphire: { main: '#2678d4', light: '#73b8ff', mid: '#185aa8', dark: '#0e3c78', deep: '#07224a', accent: '#d6ebff' },
+        amber:    { main: '#eba226', light: '#ffdb78', mid: '#c97f10', dark: '#945605', deep: '#5c3302', accent: '#fff4cc' }
+      }
+    }
+  ];
+
+  /* =========================================================================
+     3. HIGHLY DETAILED, REALISTIC INLINE SVG OBJECTS
+        Every SVG is crafted so its base touches y=134 in viewBox="0 0 140 140"
+        ensuring zero floating gap on all shelves and trays!
+     ========================================================================= */
+  let svgUid = 1;
+  const uid = (p) => `${p}_${svgUid++}`;
+
+  function renderStoryObjectSVG(worldId, form, colorKey, isSilhouette = false) {
+    const world = WORLDS[worldId];
+    const p = isSilhouette
+      ? (worldId === 1
+          ? { main: '#5c4632', light: '#7a5f46', mid: '#473424', dark: '#332418', deep: '#21160e', accent: '#8f7358' }
+          : { main: '#f2e4cc', light: '#fff7e6', mid: '#d9c5a3', dark: '#b39b74', deep: '#5e4b32', accent: '#ffffff' })
+      : world.palettes[colorKey];
+
+    const gBody = uid('gb');
+    const gRad = uid('gr');
+    const gRim = uid('grm');
+    const hi = isSilhouette ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.58)';
+    const hiSoft = isSilhouette ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.28)';
+    const st = p.deep;
+
+    const defs = `
+      <defs>
+        <linearGradient id="${gBody}" x1="12%" y1="8%" x2="88%" y2="92%">
+          <stop offset="0%" stop-color="${p.light}"/>
+          <stop offset="42%" stop-color="${p.main}"/>
+          <stop offset="82%" stop-color="${p.mid}"/>
+          <stop offset="100%" stop-color="${p.dark}"/>
+        </linearGradient>
+        <radialGradient id="${gRad}" cx="34%" cy="28%" r="68%">
+          <stop offset="0%" stop-color="${p.light}"/>
+          <stop offset="48%" stop-color="${p.main}"/>
+          <stop offset="86%" stop-color="${p.dark}"/>
+          <stop offset="100%" stop-color="${p.deep}"/>
+        </radialGradient>
+        <linearGradient id="${gRim}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="${p.dark}"/>
+          <stop offset="30%" stop-color="${p.light}"/>
+          <stop offset="70%" stop-color="${p.main}"/>
+          <stop offset="100%" stop-color="${p.dark}"/>
+        </linearGradient>
+      </defs>`;
+
+    switch (form) {
+      /* ---------------- WORLD 0: CERAMIC & TEA WORKSHOP ---------------- */
+      case 'teapot':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Subtle warm steam wisps -->
+          ${isSilhouette ? '' : `
+          <path d="M22 44 Q18 32 25 22" fill="none" stroke="rgba(255,250,240,0.5)" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M30 40 Q34 30 29 20" fill="none" stroke="rgba(255,250,240,0.35)" stroke-width="2" stroke-linecap="round"/>`}
+          <!-- Graceful S-Curved Spout -->
+          <path d="M34 94 C18 90 12 72 18 56 C20 50 26 51 25 58 C23 68 28 76 42 78 Z"
+                fill="url(#${gBody})" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M18 59 C20 55 24 56 23 61" fill="none" stroke="${hi}" stroke-width="2" stroke-linecap="round"/>
+          <!-- Sculpted Ear Handle -->
+          <path d="M102 64 C124 60 128 96 100 104" fill="none" stroke="${st}" stroke-width="11" stroke-linecap="round"/>
+          <path d="M102 64 C124 60 128 96 100 104" fill="none" stroke="url(#${gBody})" stroke-width="7.5" stroke-linecap="round"/>
+          <path d="M104 66 C119 64 121 88 103 98" fill="none" stroke="${hiSoft}" stroke-width="2" stroke-linecap="round"/>
+          <!-- Ceramic Foot Ring (sits flush at y=134) -->
+          <path d="M44 124 L96 124 L92 134 L48 134 Z" fill="${p.dark}" stroke="${st}" stroke-width="2.2" stroke-linejoin="round"/>
+          <!-- Plump Glazed Body -->
+          <ellipse cx="70" cy="90" rx="40" ry="36" fill="url(#${gRad})" stroke="${st}" stroke-width="2.5"/>
+          <!-- Rim Light at Bottom Right -->
+          <path d="M42 114 Q70 128 98 112" fill="none" stroke="${hiSoft}" stroke-width="3" stroke-linecap="round"/>
+          <!-- Decorative Ceramic Band -->
+          ${isSilhouette ? '' : `
+          <path d="M32 90 Q70 102 108 90" fill="none" stroke="${p.accent}" stroke-width="3.5" opacity="0.8"/>
+          <path d="M33 96 Q70 108 107 96" fill="none" stroke="${p.deep}" stroke-width="1.5" opacity="0.45"/>
+          <circle cx="52" cy="94" r="3" fill="${p.accent}"/>
+          <circle cx="70" cy="97" r="3.5" fill="${p.accent}"/>
+          <circle cx="88" cy="94" r="3" fill="${p.accent}"/>`}
+          <!-- Domed Lid & Knob -->
+          <path d="M44 58 C50 42 90 42 96 58 Z" fill="url(#${gRim})" stroke="${st}" stroke-width="2.4"/>
+          <ellipse cx="70" cy="58" rx="26" ry="5" fill="${p.dark}" opacity="0.35"/>
+          <circle cx="70" cy="40" r="8" fill="url(#${gRad})" stroke="${st}" stroke-width="2.2"/>
+          <circle cx="67.5" cy="37.5" r="2.5" fill="${hi}"/>
+          <!-- Glossy Ceramic Specular Highlights -->
+          <ellipse cx="52" cy="74" rx="12" ry="7" transform="rotate(-26 52 74)" fill="${hi}"/>
+          <circle cx="43" cy="86" r="3.5" fill="${hiSoft}"/>
+        </svg>`;
+
+      case 'teacup':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Gentle steam -->
+          ${isSilhouette ? '' : `
+          <path d="M60 54 Q55 40 62 28" fill="none" stroke="rgba(255,250,240,0.5)" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M78 50 Q84 38 77 25" fill="none" stroke="rgba(255,250,240,0.38)" stroke-width="2.2" stroke-linecap="round"/>`}
+          <!-- Porcelain Saucer (sits flush at y=134) -->
+          <ellipse cx="70" cy="126" rx="54" ry="10" fill="url(#${gRim})" stroke="${st}" stroke-width="2.4"/>
+          <ellipse cx="70" cy="123" rx="46" ry="7" fill="${p.light}" opacity="0.35"/>
+          <ellipse cx="70" cy="124" rx="28" ry="4.5" fill="${p.deep}" opacity="0.4"/>
+          <!-- Delicate Cup Handle -->
+          <path d="M104 78 C124 75 125 106 100 109" fill="none" stroke="${st}" stroke-width="10" stroke-linecap="round"/>
+          <path d="M104 78 C124 75 125 106 100 109" fill="none" stroke="url(#${gBody})" stroke-width="6.5" stroke-linecap="round"/>
+          <!-- Cup Foot & Bowl -->
+          <path d="M32 68 L108 68 C108 106 92 123 70 123 C48 123 32 106 32 68 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.5"/>
+          <!-- Gold / Accent Rim & Warm Tea Inside -->
+          <ellipse cx="70" cy="68" rx="38" ry="9" fill="${isSilhouette ? p.light : '#f7e5c2'}" stroke="${st}" stroke-width="2.2"/>
+          <ellipse cx="70" cy="69" rx="31" ry="6" fill="${isSilhouette ? p.dark : '#9e511c'}"/>
+          ${isSilhouette ? '' : `
+          <ellipse cx="62" cy="68" rx="10" ry="2" fill="rgba(255,220,165,0.45)"/>
+          <path d="M36 92 Q70 102 104 92" fill="none" stroke="${p.accent}" stroke-width="2.8" opacity="0.75"/>`}
+          <!-- Glossy Highlight -->
+          <path d="M43 82 C43 98 49 109 57 114" fill="none" stroke="${hi}" stroke-width="5.5" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'pitcher':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Tall Graceful Handle -->
+          <path d="M88 38 C120 36 122 100 92 110" fill="none" stroke="${st}" stroke-width="11" stroke-linecap="round"/>
+          <path d="M88 38 C120 36 122 100 92 110" fill="none" stroke="url(#${gBody})" stroke-width="7.5" stroke-linecap="round"/>
+          <!-- Pitcher Base (sits flush at y=134) -->
+          <path d="M48 124 L92 124 L89 134 L51 134 Z" fill="${p.dark}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Amphora-like Pitcher Body with Pouring Spout Lip -->
+          <path d="M38 26 C52 20 82 22 90 30 L86 52 C104 72 104 110 86 126 L54 126 C36 110 38 72 52 50 L38 26 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.5" stroke-linejoin="round"/>
+          <!-- Neck Collar & Painted Ceramic Band -->
+          ${isSilhouette ? '' : `
+          <path d="M51 50 Q70 56 87 51" fill="none" stroke="${p.accent}" stroke-width="4" opacity="0.85"/>
+          <path d="M42 88 Q70 98 98 88" fill="none" stroke="${p.accent}" stroke-width="6" opacity="0.78"/>
+          <path d="M42 95 Q70 105 98 95" fill="none" stroke="${p.deep}" stroke-width="1.8" opacity="0.45"/>`}
+          <!-- Glossy Vertical Specular -->
+          <path d="M53 64 C47 82 49 102 58 114" fill="none" stroke="${hi}" stroke-width="6" stroke-linecap="round"/>
+          <ellipse cx="64" cy="36" rx="5" ry="9" fill="${hiSoft}"/>
+        </svg>`;
+
+      /* ---------------- WORLD 1: ARTISAN PATISSERIE ---------------- */
+      case 'cupcake':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Fluted Parchment Baking Liner (sits flush at y=134) -->
+          <path d="M34 84 L106 84 L96 134 L44 134 Z"
+                fill="${isSilhouette ? p.dark : '#e8c499'}" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          ${isSilhouette ? '' : `
+          <path d="M46 84 L51 134 M58 84 L61 134 M70 84 L70 134 M82 84 L79 134 M94 84 L89 134"
+                stroke="#bf905c" stroke-width="2.4"/>
+          <path d="M36 84 L46 134 L54 134 L46 84 Z" fill="rgba(255,255,255,0.22)"/>`}
+          <!-- Rich Swirled Buttercream Frosting Tiers -->
+          <path d="M26 84 C24 64 46 56 70 56 C94 56 116 64 114 84 C114 91 102 93 92 89 C82 94 58 94 48 89 C38 93 26 91 26 84 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.4"/>
+          <path d="M38 60 C38 42 54 34 70 34 C86 34 102 42 102 60 C102 67 38 67 38 60 Z"
+                fill="url(#${gBody})" stroke="${st}" stroke-width="2.4"/>
+          <path d="M52 38 C54 22 68 16 74 12 C74 22 88 26 88 38 C88 44 52 44 52 38 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.2"/>
+          <!-- Glossy Glazed Berry on Top -->
+          <circle cx="70" cy="22" r="10.5" fill="${isSilhouette ? p.main : '#b8142c'}" stroke="${st}" stroke-width="2"/>
+          <ellipse cx="66.5" cy="18.5" rx="3.5" ry="2.2" transform="rotate(-25 66.5 18.5)" fill="${hi}"/>
+          <!-- Creamy Highlights -->
+          <path d="M40 72 Q54 64 72 68" fill="none" stroke="${hi}" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M50 48 Q62 42 74 44" fill="none" stroke="${hiSoft}" stroke-width="3.5" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'donut':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Golden Fried Brioche Dough Base (sits flush at y=134) -->
+          <ellipse cx="70" cy="86" rx="52" ry="48" fill="${isSilhouette ? p.dark : '#e3a562'}" stroke="${st}" stroke-width="2.5"/>
+          <ellipse cx="70" cy="88" rx="48" ry="44" fill="none" stroke="${isSilhouette ? p.deep : '#bd7b37'}" stroke-width="3" opacity="0.45"/>
+          <!-- Glossy Dripping Icing -->
+          <path d="M22 76 C22 46 46 38 70 38 C98 38 118 52 118 78 C118 90 108 98 100 90 C92 82 88 102 78 102 C68 102 64 88 55 96 C46 104 34 94 26 86 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.2"/>
+          <!-- Center Hole -->
+          <ellipse cx="70" cy="84" rx="16" ry="14" fill="${isSilhouette ? p.deep : '#6b4222'}" stroke="${st}" stroke-width="2.4"/>
+          <ellipse cx="70" cy="86" rx="13" ry="11" fill="${isSilhouette ? p.deep : '#c98c4b'}"/>
+          <!-- Micro-Sprinkles -->
+          ${isSilhouette ? '' : `
+          <rect x="44" y="52" width="10" height="3.5" rx="1.8" transform="rotate(-24 44 52)" fill="#fff8d6"/>
+          <rect x="82" y="50" width="10" height="3.5" rx="1.8" transform="rotate(28 82 50)" fill="#ffffff"/>
+          <rect x="96" y="70" width="9" height="3.5" rx="1.8" transform="rotate(-38 96 70)" fill="#ffe066"/>
+          <rect x="34" y="70" width="9" height="3.5" rx="1.8" transform="rotate(18 34 70)" fill="#ffffff"/>
+          <rect x="64" y="45" width="9" height="3.5" rx="1.8" transform="rotate(8 64 45)" fill="#ffd1dc"/>`}
+          <!-- Glossy Glaze Specular Arc -->
+          <path d="M38 58 Q54 44 76 45" fill="none" stroke="${hi}" stroke-width="5" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'tartlet':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Glossy Glazed Fruit Dome -->
+          <path d="M26 86 C26 44 114 44 114 86 Z" fill="url(#${gRad})" stroke="${st}" stroke-width="2.4"/>
+          <!-- Layered Glazed Fruit Slices Texture -->
+          ${isSilhouette ? '' : `
+          <path d="M40 84 C44 60 58 52 70 52 C82 52 96 60 100 84" fill="none" stroke="${p.accent}" stroke-width="2" opacity="0.5"/>
+          <ellipse cx="52" cy="64" rx="11" ry="6" transform="rotate(-26 52 64)" fill="${hi}"/>
+          <!-- Fresh Mint Leaf Garnish -->
+          <path d="M70 48 C76 34 90 32 94 40 C86 48 76 50 70 48 Z" fill="#4aa64e" stroke="#1f5422" stroke-width="1.8"/>`}
+          <!-- Vanilla Custard Rim -->
+          <ellipse cx="70" cy="88" rx="48" ry="10" fill="${isSilhouette ? p.light : '#fff2cc'}" stroke="${st}" stroke-width="2"/>
+          <!-- Crimped Golden Pastry Shell (sits flush at y=134) -->
+          <path d="M20 88 L120 88 L106 134 L34 134 Z"
+                fill="${isSilhouette ? p.dark : '#dba058'}" stroke="${st}" stroke-width="2.5" stroke-linejoin="round"/>
+          <!-- Scalloped Fluted Pastry Ridges -->
+          ${isSilhouette ? '' : `
+          <path d="M32 88 L42 134 M46 88 L52 134 M60 88 L62 134 M74 88 L74 134 M88 88 L86 134 M102 88 L96 134"
+                stroke="#b07330" stroke-width="2.4"/>
+          <path d="M20 88 Q26 82 32 88 Q38 82 44 88 Q50 82 56 88 Q62 82 68 88 Q74 82 80 88 Q86 82 92 88 Q98 82 104 88 Q110 82 116 88"
+                fill="none" stroke="#f5cb8c" stroke-width="3.5" stroke-linecap="round"/>`}
+        </svg>`;
+
+      /* ---------------- WORLD 2: VICTORIAN BOTANICAL GREENHOUSE ---------------- */
+      case 'tulip':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Curved Botanical Leaves & Stem -->
+          <line x1="70" y1="54" x2="70" y2="92" stroke="${isSilhouette ? p.dark : '#3c8747'}" stroke-width="6"/>
+          <path d="M68 92 C44 86 34 62 42 46 C50 62 58 74 68 84 Z"
+                fill="${isSilhouette ? p.dark : '#4ea358'}" stroke="${st}" stroke-width="2.2"/>
+          <path d="M72 92 C96 86 106 62 98 46 C90 62 82 74 72 84 Z"
+                fill="${isSilhouette ? p.dark : '#3b8244'}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Terracotta Pot with Matching Glazed Color Stripe (sits flush at y=134) -->
+          <path d="M40 90 L100 90 L92 134 L48 134 Z"
+                fill="${isSilhouette ? p.dark : '#c96840'}" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M44 108 L96 108 L94 118 L46 118 Z" fill="url(#${gRim})"/>
+          <rect x="35" y="83" width="70" height="11" rx="4"
+                fill="${isSilhouette ? p.main : '#db7b51'}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Layered Blooming Tulip Cup -->
+          <path d="M70 14 C50 24 44 44 48 58 C56 68 84 68 92 58 C96 44 90 24 70 14 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.4"/>
+          <path d="M46 24 C38 42 46 60 66 64" fill="url(#${gBody})" stroke="${st}" stroke-width="2.2"/>
+          <path d="M94 24 C102 42 94 60 74 64" fill="url(#${gBody})" stroke="${st}" stroke-width="2.2"/>
+          <ellipse cx="60" cy="38" rx="6" ry="12" transform="rotate(-12 60 38)" fill="${hi}"/>
+        </svg>`;
+
+      case 'cactus':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Ribbed Barrel Cactus Body -->
+          <ellipse cx="70" cy="68" rx="34" ry="30" fill="${isSilhouette ? p.dark : '#439452'}" stroke="${st}" stroke-width="2.4"/>
+          ${isSilhouette ? '' : `
+          <path d="M70 38 L70 96 M54 41 C48 60 48 78 54 95 M86 41 C92 60 92 78 86 95"
+                fill="none" stroke="#286333" stroke-width="2.4"/>
+          <ellipse cx="58" cy="58" rx="5" ry="12" fill="rgba(185,245,175,0.28)"/>`}
+          <!-- Bright Crown Flower (Colored) -->
+          ${[0, 52, 104, 156, 208, 260, 312].map(d =>
+            `<ellipse cx="70" cy="24" rx="7" ry="13" transform="rotate(${d} 70 36)" fill="url(#${gBody})" stroke="${st}" stroke-width="1.8"/>`
+          ).join('')}
+          <circle cx="70" cy="36" r="8" fill="${isSilhouette ? p.light : '#ffe47a'}" stroke="${st}" stroke-width="1.8"/>
+          <!-- Glazed Ceramic Planter Pot (sits flush at y=134) -->
+          <path d="M36 92 L104 92 L95 134 L45 134 Z"
+                fill="${isSilhouette ? p.dark : '#d4c3aa'}" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M39 106 L101 106 L99 118 L41 118 Z" fill="url(#${gRim})"/>
+          <rect x="32" y="85" width="76" height="11" rx="4"
+                fill="${isSilhouette ? p.main : '#e6d7c1'}" stroke="${st}" stroke-width="2.2"/>
+        </svg>`;
+
+      case 'blossomtree':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Woody Stem -->
+          <path d="M64 96 C66 78 65 68 62 56 L78 56 C75 68 74 78 76 96 Z"
+                fill="${isSilhouette ? p.dark : '#7a4f2d'}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Lush Foliage Canopy -->
+          <circle cx="70" cy="48" r="32" fill="${isSilhouette ? p.dark : '#3d8746'}" stroke="${st}" stroke-width="2.4"/>
+          <circle cx="48" cy="54" r="20" fill="${isSilhouette ? p.dark : '#489951'}" stroke="${st}" stroke-width="2.2"/>
+          <circle cx="92" cy="54" r="20" fill="${isSilhouette ? p.dark : '#34783c'}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Dense Vivid Blossoms (Colored) -->
+          ${[[52,38],[74,28],[90,46],[62,56],[82,60],[44,54]].map(([cx,cy]) => `
+            <circle cx="${cx}" cy="${cy}" r="10.5" fill="url(#${gRad})" stroke="${st}" stroke-width="1.8"/>
+            <circle cx="${cx-2}" cy="${cy-2}" r="3" fill="${hi}"/>
+          `).join('')}
+          <!-- Wide Ceramic Planter (sits flush at y=134) -->
+          <path d="M30 96 L110 96 L100 134 L40 134 Z"
+                fill="${isSilhouette ? p.dark : '#c96840'}" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M34 110 L106 110 L103 121 L37 121 Z" fill="url(#${gRim})"/>
+          <rect x="26" y="90" width="88" height="10" rx="4"
+                fill="${isSilhouette ? p.main : '#db7b51'}" stroke="${st}" stroke-width="2.2"/>
+        </svg>`;
+
+      /* ---------------- WORLD 3: SUNLIT CORAL REEF GROTTO ---------------- */
+      case 'scallop':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Shell Hinge Base (sits flush at y=134) -->
+          <path d="M46 116 L94 116 L98 134 L42 134 Z" fill="url(#${gRim})" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <!-- Fluted Pearlescent Scallop Fan -->
+          <path d="M46 118 L18 68 C16 36 44 20 70 20 C96 20 124 36 122 68 L94 118 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.6" stroke-linejoin="round"/>
+          <!-- Sculpted Shell Ribs -->
+          <path d="M70 118 L70 22 M64 118 L44 26 M76 118 L96 26 M56 118 L26 46 M84 118 L114 46"
+                stroke="${st}" stroke-width="2.4" opacity="0.55"/>
+          <path d="M67 112 L48 32 M73 112 L92 32" stroke="${hiSoft}" stroke-width="3" stroke-linecap="round"/>
+          <!-- Pearlescent Specular -->
+          <ellipse cx="56" cy="54" rx="14" ry="8" transform="rotate(-24 56 54)" fill="${hi}"/>
+        </svg>`;
+
+      case 'amphora':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Two Classical Handles -->
+          <path d="M52 34 C28 32 24 72 44 78" fill="none" stroke="${st}" stroke-width="9" stroke-linecap="round"/>
+          <path d="M52 34 C28 32 24 72 44 78" fill="none" stroke="url(#${gBody})" stroke-width="5.8" stroke-linecap="round"/>
+          <path d="M88 34 C112 32 116 72 96 78" fill="none" stroke="${st}" stroke-width="9" stroke-linecap="round"/>
+          <path d="M88 34 C112 32 116 72 96 78" fill="none" stroke="url(#${gBody})" stroke-width="5.8" stroke-linecap="round"/>
+          <!-- Resting Pedestal Foot (sits flush at y=134) -->
+          <path d="M50 122 L90 122 L94 134 L46 134 Z" fill="${p.dark}" stroke="${st}" stroke-width="2.4" stroke-linejoin="round"/>
+          <!-- Ancient Amphora Vessel Body -->
+          <path d="M52 24 L88 24 L84 48 C102 64 102 104 84 124 L56 124 C38 104 38 64 56 48 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.5" stroke-linejoin="round"/>
+          <!-- Flared Rim -->
+          <ellipse cx="70" cy="24" rx="22" ry="5.5" fill="url(#${gRim})" stroke="${st}" stroke-width="2.2"/>
+          <!-- Ancient Wave Motif Band -->
+          ${isSilhouette ? '' : `
+          <path d="M42 84 Q70 92 98 84" fill="none" stroke="${p.accent}" stroke-width="4" opacity="0.82"/>
+          <path d="M43 92 Q70 100 97 92" fill="none" stroke="${p.deep}" stroke-width="2" opacity="0.45"/>`}
+          <path d="M52 62 C47 78 49 96 56 108" fill="none" stroke="${hi}" stroke-width="5" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'seastar':
+        return `<svg viewBox="0 0 140 140">${defs}
+          <!-- Smooth Natural Base Pebble (anchors star firmly at y=134) -->
+          <ellipse cx="70" cy="124" rx="42" ry="10" fill="${isSilhouette ? p.dark : '#7a8a8e'}" stroke="${st}" stroke-width="2.2"/>
+          <!-- Textured 5-Arm Sea Star Resting Upright -->
+          <path d="M70 18 L85 54 L124 58 L94 84 L104 124 L70 103 L36 124 L46 84 L16 58 L55 54 Z"
+                fill="url(#${gRad})" stroke="${st}" stroke-width="2.8" stroke-linejoin="round"/>
+          <!-- Central Ridge & Organic Tubercles -->
+          ${isSilhouette ? '' : `
+          <circle cx="70" cy="72" r="6" fill="${p.accent}" opacity="0.8"/>
+          <circle cx="70" cy="44" r="3.5" fill="${p.accent}"/>
+          <circle cx="96" cy="64" r="3.5" fill="${p.accent}"/>
+          <circle cx="44" cy="64" r="3.5" fill="${p.accent}"/>
+          <circle cx="86" cy="98" r="3.5" fill="${p.accent}"/>
+          <circle cx="54" cy="98" r="3.5" fill="${p.accent}"/>`}
+          <ellipse cx="64" cy="56" rx="8" ry="4.5" transform="rotate(-20 64 56)" fill="${hi}"/>
+        </svg>`;
+    }
+    return '';
+  }
+
+  /* Glossy Paint / Glaze Drop for Color Rule Medallion */
+  function renderColorDropSVG(worldId, colorKey) {
+    const p = WORLDS[worldId].palettes[colorKey];
+    const gId = uid('drp');
+    return `<svg viewBox="0 0 56 68">
+      <defs>
+        <radialGradient id="${gId}" cx="34%" cy="32%" r="66%">
+          <stop offset="0%" stop-color="${p.light}"/>
+          <stop offset="52%" stop-color="${p.main}"/>
+          <stop offset="100%" stop-color="${p.dark}"/>
+        </radialGradient>
+      </defs>
+      <path d="M28 5 C28 5 50 31 50 45 C50 57 40 64 28 64 C16 64 6 57 6 45 C6 31 28 5 28 5 Z"
+            fill="url(#${gId})" stroke="${p.deep}" stroke-width="2.8"/>
+      <ellipse cx="20" cy="41" rx="4.8" ry="9" transform="rotate(-18 20 41)" fill="rgba(255,255,255,0.6)"/>
+    </svg>`;
+  }
+
+  function renderArrowSVG(bidirectional = true, worldId = 0) {
+    const stroke = worldId === 1 ? '#5c3c18' : '#fff5d9';
+    if (bidirectional) {
+      return `<svg viewBox="0 0 46 28">
+        <path d="M5 10 L36 10 L30 4 M41 18 L10 18 L16 24"
+              fill="none" stroke="${stroke}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 36 28">
+      <path d="M4 14 L30 14 M22 6 L30 14 L22 22"
+            fill="none" stroke="${stroke}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  /* =========================================================================
+     4. RICH, LAYERED, ALIVE BACKGROUNDS (4 Distinct Worlds)
+     ========================================================================= */
+  function renderWorldBackground(worldId) {
+    if (worldId === 0) {
+      // World 0: Cozy Ceramic & Tea Workshop
+      return `<svg class="scene-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="w0wall" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c98758"/>
+            <stop offset="55%" stop-color="#a8643b"/>
+            <stop offset="100%" stop-color="#6e3c20"/>
+          </linearGradient>
+          <radialGradient id="w0glow" cx="15%" cy="30%" r="55%">
+            <stop offset="0%" stop-color="rgba(255,232,175,0.42)"/>
+            <stop offset="100%" stop-color="rgba(255,232,175,0)"/>
+          </radialGradient>
+          <radialGradient id="w0bulb" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff9d6"/>
+            <stop offset="45%" stop-color="rgba(255,210,115,0.55)"/>
+            <stop offset="100%" stop-color="rgba(255,180,70,0)"/>
+          </radialGradient>
+        </defs>
+        <!-- Textured Warm Terracotta Plaster Wall -->
+        <rect width="1280" height="720" fill="url(#w0wall)"/>
+        <rect width="1280" height="720" fill="url(#w0glow)"/>
+        <!-- Subtle Wainscoting Paneling at Lower Wall -->
+        <rect x="0" y="510" width="1280" height="210" fill="#4f2a15" opacity="0.55"/>
+        <line x1="0" y1="510" x2="1280" y2="510" stroke="#d49c6a" stroke-width="3" opacity="0.35"/>
+        <!-- Arched Wooden Window (Left) with Swaying Foliage Outside -->
+        <g>
+          <path d="M36 390 L36 165 A95 95 0 0 1 226 165 L226 390 Z" fill="#fff3cf" stroke="#542e16" stroke-width="12"/>
+          <g class="anim-sway" opacity="0.38">
+            <ellipse cx="90" cy="160" rx="45" ry="20" transform="rotate(-24 90 160)" fill="#4d7a42"/>
+            <ellipse cx="165" cy="210" rx="50" ry="22" transform="rotate(18 165 210)" fill="#4d7a42"/>
+          </g>
+          <line x1="131" y1="70" x2="131" y2="390" stroke="#542e16" stroke-width="7"/>
+          <line x1="36" y1="230" x2="226" y2="230" stroke="#542e16" stroke-width="7"/>
+        </g>
+        <!-- Soft-Focus Background Pottery Shelf (Right) -->
+        <g opacity="0.22">
+          <rect x="1040" y="195" width="210" height="12" rx="4" fill="#2b1408"/>
+          <ellipse cx="1100" cy="176" rx="22" ry="20" fill="#2b1408"/>
+          <path d="M1155 152 L1185 152 L1190 195 L1150 195 Z" fill="#2b1408"/>
+        </g>
+        <!-- Hanging Warm Edison String Lights -->
+        <path d="M0 44 Q320 112 640 58 Q960 112 1280 44" fill="none" stroke="#361e10" stroke-width="2.5"/>
+        ${[190, 380, 560, 740, 920, 1100].map((x, i) => {
+          const y = i % 2 === 0 ? 78 : 88;
+          return `<g class="anim-bulb" style="animation-delay:${-i * 0.6}s">
+            <circle cx="${x}" cy="${y + 8}" r="34" fill="url(#w0bulb)"/>
+            <ellipse cx="${x}" cy="${y + 8}" rx="6" ry="9" fill="#fff7cc" stroke="#b87d2e" stroke-width="1.5"/>
+          </g>`;
+        }).join('')}
+        <!-- Diagonal Volumetric Sunbeams -->
+        <polygon class="anim-ray" points="160,110 620,720 340,720 40,320" fill="#fff2c2" opacity="0.18"/>
+        <!-- Gently Drifting Dust Motes -->
+        <circle cx="240" cy="280" r="3.5" fill="#fff7d6" style="animation:floatMote 8s infinite"/>
+        <circle cx="380" cy="390" r="2.8" fill="#fff7d6" style="animation:floatMote 9.5s -3s infinite"/>
+        <circle cx="960" cy="240" r="3" fill="#fff7d6" style="animation:floatMote 7.5s -1.5s infinite"/>
+      </svg>`;
+    }
+
+    if (worldId === 1) {
+      // World 1: Sunlit Artisan Patisserie
+      return `<svg class="scene-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="w1wall" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e3ebdf"/>
+            <stop offset="55%" stop-color="#d2dfd0"/>
+            <stop offset="100%" stop-color="#b4c7b3"/>
+          </linearGradient>
+          <pattern id="w1tiles" width="72" height="36" patternUnits="userSpaceOnUse">
+            <rect width="72" height="36" fill="none" stroke="rgba(255,252,245,0.45)" stroke-width="1.8"/>
+            <line x1="36" y1="0" x2="36" y2="18" stroke="rgba(255,252,245,0.38)" stroke-width="1.5"/>
+            <line x1="0" y1="18" x2="72" y2="18" stroke="rgba(255,252,245,0.45)" stroke-width="1.8"/>
+          </pattern>
+        </defs>
+        <rect width="1280" height="720" fill="url(#w1wall)"/>
+        <rect width="1280" height="720" fill="url(#w1tiles)"/>
+        <!-- Cream Wainscoting with Brass Trim -->
+        <rect x="0" y="500" width="1280" height="220" fill="#f0e6d5" opacity="0.72"/>
+        <line x1="0" y1="500" x2="1280" y2="500" stroke="#c99b44" stroke-width="4"/>
+        <!-- Gently Swaying Brass Pendant Lamps -->
+        ${[240, 1040].map((x, idx) => `
+          <g class="anim-lamp" style="animation-delay:${-idx * 2}s">
+            <line x1="${x}" y1="0" x2="${x}" y2="96" stroke="#b88935" stroke-width="3.5"/>
+            <path d="M${x - 42} 126 C${x - 36} 94 ${x + 36} 94 ${x + 42} 126 Z" fill="#d9ab50" stroke="#8c641c" stroke-width="2.5"/>
+            <ellipse cx="${x}" cy="128" rx="22" ry="6" fill="#fff7d1"/>
+            <polygon points="${x - 38},128 ${x + 38},128 ${x + 120},380 ${x - 120},380" fill="#fff7d1" opacity="0.14"/>
+          </g>
+        `).join('')}
+        <!-- Sunlit Cafe Window Shafts -->
+        <polygon class="anim-ray" points="60,0 440,720 260,720 0,210" fill="#fffbe6" opacity="0.22"/>
+        <polygon class="anim-ray" style="animation-delay:-3s" points="860,0 1240,720 1050,720 720,0" fill="#fffbe6" opacity="0.16"/>
+        <!-- Soft Drifting Warm Light Motes -->
+        <circle cx="290" cy="230" r="4" fill="#fff9d6" style="animation:floatMote 7.5s infinite"/>
+        <circle cx="980" cy="270" r="3.5" fill="#fff9d6" style="animation:floatMote 8.5s -2s infinite"/>
+      </svg>`;
+    }
+
+    if (worldId === 2) {
+      // World 2: Victorian Botanical Greenhouse
+      return `<svg class="scene-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="w2sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c4e8db"/>
+            <stop offset="52%" stop-color="#d8edd1"/>
+            <stop offset="100%" stop-color="#8bb883"/>
+          </linearGradient>
+        </defs>
+        <rect width="1280" height="720" fill="url(#w2sky)"/>
+        <!-- Lush Layered Tropical Foliage Silhouettes Behind Misty Glass -->
+        <g opacity="0.22" fill="#235733">
+          <ellipse cx="140" cy="460" rx="160" ry="70" transform="rotate(-32 140 460)"/>
+          <ellipse cx="1140" cy="430" rx="170" ry="75" transform="rotate(28 1140 430)"/>
+          <ellipse cx="640" cy="140" rx="220" ry="65"/>
+        </g>
+        <!-- Ornate Arched Wrought-Iron Glasshouse Frame -->
+        ${[160, 480, 800, 1120].map(cx => `
+          <path d="M${cx - 150} 720 L${cx - 150} 170 A150 150 0 0 1 ${cx + 150} 170 L${cx + 150} 720"
+                fill="rgba(255,255,255,0.16)" stroke="#3b5442" stroke-width="8"/>
+          <line x1="${cx}" y1="20" x2="${cx}" y2="720" stroke="#3b5442" stroke-width="3" opacity="0.45"/>
+        `).join('')}
+        <!-- Hanging Corner Vines -->
+        <g class="anim-sway" transform="translate(55, 0)">
+          <path d="M0 0 Q-20 110 18 220 M0 20 Q45 95 28 180" fill="none" stroke="#38733d" stroke-width="9" stroke-linecap="round"/>
+          <ellipse cx="18" cy="120" rx="18" ry="9" transform="rotate(25 18 120)" fill="#4c9150"/>
+          <ellipse cx="-8" cy="175" rx="16" ry="8" transform="rotate(-30 -8 175)" fill="#38733d"/>
+        </g>
+        <g class="anim-sway" style="animation-delay:-2.5s" transform="translate(1225, 0)">
+          <path d="M0 0 Q20 110 -18 220 M0 20 Q-45 95 -28 180" fill="none" stroke="#38733d" stroke-width="9" stroke-linecap="round"/>
+          <ellipse cx="-18" cy="120" rx="18" ry="9" transform="rotate(-25 -18 120)" fill="#4c9150"/>
+        </g>
+        <!-- Sunbeams & Floating Golden Pollen Motes -->
+        <polygon class="anim-ray" points="220,0 560,720 350,720 50,0" fill="#fffce0" opacity="0.22"/>
+        <circle cx="260" cy="250" r="3.5" fill="#fff3a8" style="animation:floatMote 7s infinite"/>
+        <circle cx="940" cy="310" r="4" fill="#fff3a8" style="animation:floatMote 8.5s -2.5s infinite"/>
+      </svg>`;
+    }
+
+    // World 3: Sunlit Coral Reef Grotto
+    return `<svg class="scene-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="w3sea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#28b8c7"/>
+          <stop offset="48%" stop-color="#147da3"/>
+          <stop offset="100%" stop-color="#083a5e"/>
+        </linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#w3sea)"/>
+      <!-- Distant Rocky Reef Arches -->
+      <path d="M0 720 L0 390 Q160 280 310 420 Q420 520 560 460 L560 720 Z" fill="#083654" opacity="0.45"/>
+      <path d="M1280 720 L1280 350 Q1100 250 960 400 Q840 520 720 480 L720 720 Z" fill="#083654" opacity="0.45"/>
+      <!-- Dancing Caustic Light Rays from Surface -->
+      <polygon class="anim-caustic" points="140,0 420,720 240,720 20,0" fill="#a8fffc" opacity="0.18"/>
+      <polygon class="anim-caustic" style="animation-delay:-2s" points="560,0 840,720 660,720 440,0" fill="#a8fffc" opacity="0.15"/>
+      <polygon class="anim-caustic" style="animation-delay:-4s" points="940,0 1220,720 1040,720 820,0" fill="#a8fffc" opacity="0.14"/>
+      <!-- Gently Swaying Sea Kelp & Coral Fans -->
+      <path class="anim-kelp" d="M64 720 Q40 560 74 420 Q92 330 62 240" fill="none" stroke="#1e8f75" stroke-width="18" stroke-linecap="round"/>
+      <path class="anim-kelp" style="animation-delay:-2s" d="M1214 720 Q1240 550 1200 410 Q1182 320 1218 230" fill="none" stroke="#197d6a" stroke-width="20" stroke-linecap="round"/>
+      <!-- Rising Translucent Micro-Bubbles -->
+      <circle cx="115" cy="610" r="7" fill="rgba(220,255,255,0.45)" style="animation:riseBubble 6s infinite"/>
+      <circle cx="155" cy="660" r="4.5" fill="rgba(220,255,255,0.4)" style="animation:riseBubble 5s -2s infinite"/>
+      <circle cx="1155" cy="620" r="8" fill="rgba(220,255,255,0.45)" style="animation:riseBubble 6.8s -1s infinite"/>
+      <circle cx="1115" cy="670" r="5" fill="rgba(220,255,255,0.35)" style="animation:riseBubble 5.4s -3s infinite"/>
+    </svg>`;
+  }
+
+  /* =========================================================================
+     5. HUD ICONS (Zero Text)
+     ========================================================================= */
+  const HUD_ICONS = {
+    star: (active) => `<svg class="star-icon" viewBox="0 0 32 32">
+      <path d="M16 2.5 L20.1 10.8 L29.2 12.1 L22.6 18.6 L24.2 27.7 L16 23.4 L7.8 27.7 L9.4 18.6 L2.8 12.1 L11.9 10.8 Z"
+            fill="${active ? '#fff8c2' : '#d4b88c'}" stroke="${active ? '#8a4f06' : '#4a321c'}" stroke-width="2" stroke-linejoin="round"/>
+    </svg>`,
+    world0: `<svg viewBox="0 0 32 32"><path d="M7 18 C7 12 23 12 23 18 C23 24 19 26 15 26 C11 26 7 24 7 18 Z" fill="#fff5e0"/><path d="M23 15 C27 15 27 21 23 22" fill="none" stroke="#fff5e0" stroke-width="2.5" stroke-linecap="round"/><path d="M7 18 L3 14" stroke="#fff5e0" stroke-width="2.8" stroke-linecap="round"/><circle cx="15" cy="10" r="2.5" fill="#fff5e0"/></svg>`,
+    world1: `<svg viewBox="0 0 32 32"><path d="M9 17 L23 17 L21 27 L11 27 Z" fill="#f0d5b0"/><path d="M7 17 C7 11 25 11 25 17 Z" fill="#fff5e0"/><circle cx="16" cy="9" r="3" fill="#ff8a9e"/></svg>`,
+    world2: `<svg viewBox="0 0 32 32"><path d="M7 25 C7 11 17 6 25 6 C25 16 19 25 7 25 Z" fill="#d9f7c8"/><path d="M7 25 L21 11" stroke="#3c6e38" stroke-width="2" stroke-linecap="round"/></svg>`,
+    world3: `<svg viewBox="0 0 32 32"><path d="M11 25 L6 14 C6 8 11 6 16 6 C21 6 26 8 26 14 L21 25 Z" fill="#d4f7f5"/><path d="M16 25 L16 8 M13 25 L10 10 M19 25 L22 10" stroke="#1a6b7a" stroke-width="1.6"/></svg>`,
+    soundOn: `<svg viewBox="0 0 32 32"><path d="M5 12 L11 12 L18 6 L18 26 L11 20 L5 20 Z" fill="#fff6e0"/><path d="M22 11 C25 13.5 25 18.5 22 21" fill="none" stroke="#fff6e0" stroke-width="2.6" stroke-linecap="round"/><path d="M25.5 8 C29.5 12 29.5 20 25.5 24" fill="none" stroke="#fff6e0" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+    soundOff: `<svg viewBox="0 0 32 32"><path d="M5 12 L11 12 L18 6 L18 26 L11 20 L5 20 Z" fill="#cbb799"/><path d="M22 12 L28 18 M28 12 L22 18" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round"/></svg>`,
+    next: `<svg viewBox="0 0 36 32"><path d="M6 16 L28 16 M20 8 L28 16 L20 24" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  };
+
+  /* =========================================================================
+     6. INFINITE PROCEDURAL PUZZLE GENERATOR (4 Difficulty Levels)
+     ========================================================================= */
+  const randInt = (n) => Math.floor(Math.random() * n);
+  const pick = (arr) => arr[randInt(arr.length)];
+  const shuffle = (arr) => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = randInt(i + 1);
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const itemKey = (it) => `${it.form}|${it.color}|${it.size}`;
+
+  function applyRule(item, rule) {
+    const out = { ...item };
+    if (rule.type === 'size') {
+      out.size = out.size === 'big' ? 'small' : 'big';
+    } else if (rule.type === 'color') {
+      const idx = rule.cycle.indexOf(out.color);
+      if (idx !== -1) out.color = rule.cycle[(idx + 1) % rule.cycle.length];
+    } else if (rule.type === 'form') {
+      const idx = rule.cycle.indexOf(out.form);
+      if (idx !== -1) out.form = rule.cycle[(idx + 1) % rule.cycle.length];
+    }
+    return out;
+  }
+
+  function applyRules(item, rules) {
+    return rules.reduce((acc, r) => applyRule(acc, r), item);
+  }
+
+  function generatePuzzle(level, worldId) {
+    const world = WORLDS[worldId];
+    const forms = shuffle(world.forms);
+    const colors = shuffle(world.colors);
+    const sizes = ['big', 'small'];
+
+    let rowLen = 3;
+    let rules = [];
+    let trayCount = 6;
+
+    if (level === 1) {
+      // Level 1: 3 items. 1 simple rule: Size inversion OR 2-color swap. Tray: 4-6 choices.
+      rowLen = 3;
+      trayCount = pick([5, 6]);
+      const rType = pick(['size', 'color']);
+      rules = rType === 'size'
+        ? [{ type: 'size', sampleForm: forms[0] }]
+        : [{ type: 'color', cycle: [colors[0], colors[1]] }];
+    } else if (level === 2) {
+      // Level 2: 4 items. 1 rule: Color swap/cycle, Size inversion, OR Form swap. Tray: 6 choices.
+      rowLen = 4;
+      trayCount = 6;
+      const rType = pick(['size', 'color', 'form']);
+      if (rType === 'size') rules = [{ type: 'size', sampleForm: forms[0] }];
+      else if (rType === 'color') rules = [{ type: 'color', cycle: pick([[colors[0], colors[1]], [colors[0], colors[1], colors[2]]]) }];
+      else rules = [{ type: 'form', cycle: [forms[0], forms[1]] }];
+    } else if (level === 3) {
+      // Level 3: 4 items. 2 simultaneous rules (Size + Color OR Color + Form OR Size + Form). Tray: 6-8 choices.
+      rowLen = 4;
+      trayCount = pick([7, 8]);
+      const pair = pick([['size', 'color'], ['color', 'form'], ['size', 'form']]);
+      rules = pair.map(t => {
+        if (t === 'size') return { type: 'size', sampleForm: forms[0] };
+        if (t === 'color') return { type: 'color', cycle: [colors[0], colors[1]] };
+        return { type: 'form', cycle: [forms[0], forms[1]] };
+      });
+    } else {
+      // Level 4: 5 items. 2 simultaneous rules with full 3-color or 3-form cycle + Size inversion. Tray: 8-9 choices.
+      rowLen = 5;
+      trayCount = pick([8, 9]);
+      const second = pick(['color', 'form']);
+      rules = [
+        { type: 'size', sampleForm: forms[0] },
+        second === 'color'
+          ? { type: 'color', cycle: [colors[0], colors[1], colors[2]] }
+          : { type: 'form', cycle: [forms[0], forms[1], forms[2]] }
+      ];
+    }
+
+    const colorRule = rules.find(r => r.type === 'color');
+    const formRule = rules.find(r => r.type === 'form');
+
+    const allowedColors = colorRule ? colorRule.cycle : colors.slice(0, level === 1 ? 2 : 3);
+    const allowedForms = formRule ? formRule.cycle : forms.slice(0, level === 1 ? 2 : 3);
+
+    const modelRow = [];
+    for (let i = 0; i < rowLen; i++) {
+      const f = i < allowedForms.length ? allowedForms[i] : pick(allowedForms);
+      const c = i < allowedColors.length ? allowedColors[i] : pick(allowedColors);
+      const s = i < 2 ? sizes[i] : pick(sizes);
+      modelRow.push({ form: f, color: c, size: s });
+    }
+    const shuffledModel = shuffle(modelRow);
+    const solutionRow = shuffledModel.map(it => applyRules(it, rules));
+
+    // Guarantee all needed solution items are in the tray + plausible distractors
+    const trayMap = new Map();
+    solutionRow.forEach(it => trayMap.set(itemKey(it), { ...it }));
+
+    const distractors = [];
+    shuffledModel.forEach(it => distractors.push({ ...it }));
+    solutionRow.forEach(sol => {
+      distractors.push({ ...sol, size: sol.size === 'big' ? 'small' : 'big' });
+      distractors.push({ ...sol, color: pick(allowedColors) });
+      distractors.push({ ...sol, form: pick(allowedForms) });
+    });
+
+    for (const d of shuffle(distractors)) {
+      if (trayMap.size >= trayCount) break;
+      const k = itemKey(d);
+      if (!trayMap.has(k)) trayMap.set(k, d);
+    }
+
+    let guard = 0;
+    while (trayMap.size < trayCount && guard++ < 40) {
+      const d = { form: pick(forms), color: pick(colors), size: pick(sizes) };
+      if (!trayMap.has(itemKey(d))) trayMap.set(itemKey(d), d);
+    }
+
+    return {
+      worldId,
+      level,
+      rules,
+      modelRow: shuffledModel,
+      solutionRow,
+      trayOptions: shuffle(Array.from(trayMap.values()))
+    };
+  }
+
+  /* =========================================================================
+     7. PARTICLE & CELEBRATION FX ENGINE
+     ========================================================================= */
+  const fxLayer = document.getElementById('fx-layer');
+
+  function spawnParticles(x, y, count = 14, worldId = 0, spread = 120) {
+    const cols = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff92c2', '#fff7cc'];
+    for (let i = 0; i < count; i++) {
+      const el = document.createElement('div');
+      el.className = 'fx-particle';
+      const sz = 11 + Math.random() * 14;
+      const col = pick(cols);
+      el.style.width = `${sz}px`;
+      el.style.height = `${sz}px`;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+
+      if (worldId === 3) {
+        el.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="rgba(200,255,255,0.55)" stroke="#ffffff" stroke-width="2"/></svg>`;
+      } else if (worldId === 2) {
+        el.innerHTML = `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6" ry="10" fill="${col}"/></svg>`;
+      } else {
+        el.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 1 L15 9 L23 12 L15 15 L12 23 L9 15 L1 12 L9 9 Z" fill="${col}"/></svg>`;
+      }
+
+      fxLayer.appendChild(el);
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const dist = spread * (0.45 + Math.random() * 0.8);
+      const tx = Math.cos(angle) * dist;
+      const ty = Math.sin(angle) * dist - 28;
+      const rot = (Math.random() - 0.5) * 360;
+
+      const anim = el.animate([
+        { transform: 'translate(-50%, -50%) scale(0.3) rotate(0deg)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(1.1) rotate(${rot}deg)`, opacity: 0 }
+      ], {
+        duration: 620 + Math.random() * 260,
+        easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)'
+      });
+      anim.onfinish = () => el.remove();
+    }
+  }
+
+  /* =========================================================================
+     8. GAME CONTROLLER & INTERACTION (Drag-and-Drop + Click-to-Place)
+     ========================================================================= */
+  const state = {
+    level: 1,
+    worldId: 0,
+    puzzle: null,
+    filledSlots: [],
+    activeSlotIndex: 0,
+    isCelebrating: false,
+    celebrateTimer: null
+  };
+
+  const els = {
+    worldBg: document.getElementById('world-bg'),
+    levelSelector: document.getElementById('level-selector'),
+    worldSelector: document.getElementById('world-selector'),
+    btnSound: document.getElementById('btn-sound'),
+    btnNext: document.getElementById('btn-next'),
+    modelRow: document.getElementById('model-row'),
+    ruleBanner: document.getElementById('rule-banner'),
+    workRow: document.getElementById('work-row'),
+    choiceTray: document.getElementById('choice-tray-wrap'),
+    dragGhost: document.getElementById('drag-ghost')
+  };
+
+  function initHUD() {
+    // 4 Difficulty Level Buttons (1-4 stars)
+    els.levelSelector.innerHTML = '';
+    for (let lvl = 1; lvl <= 4; lvl++) {
+      const btn = document.createElement('button');
+      btn.className = `hud-btn level-btn${lvl === state.level ? ' active' : ''}`;
+      btn.dataset.level = lvl;
+      btn.innerHTML = Array.from({ length: lvl }, () => HUD_ICONS.star(lvl === state.level)).join('');
+      btn.addEventListener('click', () => {
+        AudioEngine.uiClick();
+        if (state.level !== lvl) {
+          state.level = lvl;
+          updateLevelHUD();
+          startNewPuzzle();
+        }
+      });
+      els.levelSelector.appendChild(btn);
+    }
+
+    // 4 World Selector Icon Buttons (Teapot, Cupcake, Leaf, Shell)
+    els.worldSelector.innerHTML = '';
+    for (let w = 0; w < 4; w++) {
+      const btn = document.createElement('button');
+      btn.className = `hud-btn icon-btn${w === state.worldId ? ' active-world' : ''}`;
+      btn.dataset.world = w;
+      btn.innerHTML = HUD_ICONS[`world${w}`];
+      btn.addEventListener('click', () => {
+        AudioEngine.uiClick();
+        if (state.worldId !== w) {
+          state.worldId = w;
+          updateWorldHUD();
+          startNewPuzzle();
+        }
+      });
+      els.worldSelector.appendChild(btn);
+    }
+
+    // Sound Toggle
+    els.btnSound.innerHTML = HUD_ICONS.soundOn;
+    els.btnSound.addEventListener('click', () => {
+      const on = AudioEngine.toggle();
+      els.btnSound.innerHTML = on ? HUD_ICONS.soundOn : HUD_ICONS.soundOff;
+    });
+
+    // Prominent Next (->) Skip Button
+    els.btnNext.innerHTML = HUD_ICONS.next;
+    els.btnNext.addEventListener('click', () => {
+      AudioEngine.uiClick();
+      startNewPuzzle();
+    });
+  }
+
+  function updateLevelHUD() {
+    els.levelSelector.querySelectorAll('.level-btn').forEach(btn => {
+      const lvl = Number(btn.dataset.level);
+      const act = lvl === state.level;
+      btn.classList.toggle('active', act);
+      btn.innerHTML = Array.from({ length: lvl }, () => HUD_ICONS.star(act)).join('');
+    });
+  }
+
+  function updateWorldHUD() {
+    els.worldSelector.querySelectorAll('.icon-btn').forEach(btn => {
+      btn.classList.toggle('active-world', Number(btn.dataset.world) === state.worldId);
+    });
+  }
+
+  function startNewPuzzle() {
+    if (state.celebrateTimer) {
+      clearTimeout(state.celebrateTimer);
+      state.celebrateTimer = null;
+    }
+    state.isCelebrating = false;
+    document.body.dataset.world = String(state.worldId);
+    els.worldBg.innerHTML = renderWorldBackground(state.worldId);
+
+    state.puzzle = generatePuzzle(state.level, state.worldId);
+    state.filledSlots = new Array(state.puzzle.solutionRow.length).fill(null);
+    state.activeSlotIndex = 0;
+    renderPuzzle();
+  }
+
+  function renderPuzzle() {
+    const { worldId, modelRow, rules, trayOptions } = state.puzzle;
+
+    // 1. Top Shelf (Example Row)
+    els.modelRow.innerHTML = '';
+    modelRow.forEach(item => {
+      const slot = document.createElement('div');
+      slot.className = 'model-slot';
+      const wrap = document.createElement('div');
+      wrap.className = `story-item size-${item.size}`;
+      wrap.innerHTML = renderStoryObjectSVG(worldId, item.form, item.color, false);
+      slot.appendChild(wrap);
+      els.modelRow.appendChild(slot);
+    });
+
+    // 2. Visual Rule Medallion(s)
+    els.ruleBanner.innerHTML = '';
+    rules.forEach(rule => {
+      const med = document.createElement('div');
+      med.className = 'rule-medallion';
+
+      if (rule.type === 'size') {
+        med.innerHTML = `
+          <div class="rule-icon-wrap" style="height:84%">${renderStoryObjectSVG(worldId, rule.sampleForm, null, true)}</div>
+          <div class="rule-arrow">${renderArrowSVG(true, worldId)}</div>
+          <div class="rule-icon-wrap" style="height:48%">${renderStoryObjectSVG(worldId, rule.sampleForm, null, true)}</div>
+        `;
+      } else if (rule.type === 'color') {
+        const isPair = rule.cycle.length === 2;
+        if (isPair) {
+          med.innerHTML = `
+            <div class="rule-icon-wrap" style="height:68%">${renderColorDropSVG(worldId, rule.cycle[0])}</div>
+            <div class="rule-arrow">${renderArrowSVG(true, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:68%">${renderColorDropSVG(worldId, rule.cycle[1])}</div>
+          `;
+        } else {
+          // 3-Color Cycle: A -> B -> C -> A
+          med.innerHTML = `
+            <div class="rule-icon-wrap" style="height:62%">${renderColorDropSVG(worldId, rule.cycle[0])}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:62%">${renderColorDropSVG(worldId, rule.cycle[1])}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:62%">${renderColorDropSVG(worldId, rule.cycle[2])}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:62%">${renderColorDropSVG(worldId, rule.cycle[0])}</div>
+          `;
+        }
+      } else {
+        const isPair = rule.cycle.length === 2;
+        if (isPair) {
+          med.innerHTML = `
+            <div class="rule-icon-wrap" style="height:78%">${renderStoryObjectSVG(worldId, rule.cycle[0], null, true)}</div>
+            <div class="rule-arrow">${renderArrowSVG(true, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:78%">${renderStoryObjectSVG(worldId, rule.cycle[1], null, true)}</div>
+          `;
+        } else {
+          // 3-Form Cycle: A -> B -> C -> A
+          med.innerHTML = `
+            <div class="rule-icon-wrap" style="height:72%">${renderStoryObjectSVG(worldId, rule.cycle[0], null, true)}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:72%">${renderStoryObjectSVG(worldId, rule.cycle[1], null, true)}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:72%">${renderStoryObjectSVG(worldId, rule.cycle[2], null, true)}</div>
+            <div class="rule-arrow">${renderArrowSVG(false, worldId)}</div>
+            <div class="rule-icon-wrap" style="height:72%">${renderStoryObjectSVG(worldId, rule.cycle[0], null, true)}</div>
+          `;
+        }
+      }
+      els.ruleBanner.appendChild(med);
+    });
+
+    // 3. Bottom Shelf (Answer Row)
+    els.workRow.innerHTML = '';
+    state.filledSlots.forEach((_, idx) => {
+      const slot = document.createElement('div');
+      slot.className = 'work-slot';
+      slot.dataset.index = idx;
+
+      const beam = document.createElement('div');
+      beam.className = 'align-beam';
+      slot.appendChild(beam);
+
+      const pad = document.createElement('div');
+      pad.className = 'slot-pad';
+      pad.addEventListener('click', () => {
+        if (state.isCelebrating || state.filledSlots[idx]) return;
+        AudioEngine.uiClick();
+        state.activeSlotIndex = idx;
+        updateActiveSlotHighlight();
+      });
+      slot.appendChild(pad);
+      els.workRow.appendChild(slot);
+    });
+    updateActiveSlotHighlight();
+
+    // 4. Bottom Countertop Selection Tray
+    els.choiceTray.innerHTML = '';
+    trayOptions.forEach((opt) => {
+      const tile = document.createElement('div');
+      tile.className = 'tray-option';
+
+      const wrap = document.createElement('div');
+      wrap.className = `story-item size-${opt.size}`;
+      wrap.innerHTML = renderStoryObjectSVG(worldId, opt.form, opt.color, false);
+      tile.appendChild(wrap);
+
+      bindOptionPointer(tile, opt);
+      els.choiceTray.appendChild(tile);
+    });
+  }
+
+  function updateActiveSlotHighlight() {
+    els.workRow.querySelectorAll('.work-slot').forEach((slotEl, idx) => {
+      const filled = Boolean(state.filledSlots[idx]);
+      slotEl.classList.toggle('filled', filled);
+      slotEl.classList.toggle('active-target', !filled && idx === state.activeSlotIndex);
+    });
+  }
+
+  function findNextEmptySlot() {
+    for (let i = 0; i < state.filledSlots.length; i++) {
+      if (!state.filledSlots[i]) return i;
+    }
+    return -1;
+  }
+
+  function pulseRuleMedallion() {
+    els.ruleBanner.querySelectorAll('.rule-medallion').forEach(med => {
+      med.classList.remove('hint-pulse');
+      void med.offsetWidth;
+      med.classList.add('hint-pulse');
+    });
+  }
+
+  function attemptPlacement(slotIndex, chosenItem, sourceTileEl) {
+    if (state.isCelebrating || slotIndex < 0 || state.filledSlots[slotIndex]) return;
+
+    const expected = state.puzzle.solutionRow[slotIndex];
+    const isCorrect = itemKey(chosenItem) === itemKey(expected);
+    const slotEl = els.workRow.children[slotIndex];
+
+    if (isCorrect) {
+      state.filledSlots[slotIndex] = { ...chosenItem };
+      const filledCount = state.filledSlots.filter(Boolean).length;
+      AudioEngine.correct(filledCount - 1);
+
+      const itemWrap = document.createElement('div');
+      itemWrap.className = `story-item size-${chosenItem.size} land-pop`;
+      itemWrap.innerHTML = renderStoryObjectSVG(state.worldId, chosenItem.form, chosenItem.color, false);
+      slotEl.appendChild(itemWrap);
+
+      const rect = slotEl.getBoundingClientRect();
+      spawnParticles(rect.left + rect.width / 2, rect.bottom - 24, 14, state.worldId, 105);
+
+      const nextEmpty = findNextEmptySlot();
+      state.activeSlotIndex = nextEmpty;
+      updateActiveSlotHighlight();
+
+      if (nextEmpty === -1) triggerCelebration();
+    } else {
+      AudioEngine.wrong();
+      pulseRuleMedallion();
+      if (sourceTileEl) {
+        sourceTileEl.classList.remove('wobble-wrong');
+        void sourceTileEl.offsetWidth;
+        sourceTileEl.classList.add('wobble-wrong');
+      }
+    }
+  }
+
+  function triggerCelebration() {
+    state.isCelebrating = true;
+    AudioEngine.celebrate(randInt(3));
+
+    const placedItems = els.workRow.querySelectorAll('.story-item');
+    placedItems.forEach((it, idx) => {
+      setTimeout(() => {
+        it.classList.add('celebrate-bounce');
+        const r = it.getBoundingClientRect();
+        spawnParticles(r.left + r.width / 2, r.top + r.height * 0.45, 16, state.worldId, 135);
+      }, idx * 95);
+    });
+
+    setTimeout(() => {
+      spawnParticles(window.innerWidth * 0.5, window.innerHeight * 0.48, 28, state.worldId, 230);
+    }, 340);
+
+    state.celebrateTimer = setTimeout(() => {
+      startNewPuzzle();
+    }, 1850);
+  }
+
+  /* Smooth Pointer Drag-and-Drop + Tap-to-Place */
+  function bindOptionPointer(tile, optionItem) {
+    let startX = 0, startY = 0;
+    let isDragging = false;
+    let pointerId = null;
+
+    tile.addEventListener('pointerdown', (e) => {
+      if (state.isCelebrating) return;
+      AudioEngine.unlock();
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      isDragging = false;
+      tile.setPointerCapture(e.pointerId);
+    });
+
+    tile.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (!isDragging && Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        isDragging = true;
+        AudioEngine.pickup();
+        els.dragGhost.innerHTML = `<div class="story-item size-${optionItem.size}">${renderStoryObjectSVG(state.worldId, optionItem.form, optionItem.color, false)}</div>`;
+        els.dragGhost.style.display = 'block';
+        tile.style.opacity = '0.32';
+      }
+      if (isDragging) {
+        els.dragGhost.style.left = `${e.clientX}px`;
+        els.dragGhost.style.top = `${e.clientY}px`;
+        highlightHoveredSlot(e.clientX, e.clientY);
+      }
+    });
+
+    function finish(e) {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      tile.style.opacity = '';
+      clearHoveredSlots();
+
+      if (isDragging) {
+        isDragging = false;
+        els.dragGhost.style.display = 'none';
+        const targetIdx = getSlotIndexAtPoint(e.clientX, e.clientY);
+        if (targetIdx !== -1) attemptPlacement(targetIdx, optionItem, tile);
+      } else {
+        const targetIdx = state.activeSlotIndex >= 0 ? state.activeSlotIndex : findNextEmptySlot();
+        if (targetIdx !== -1) flyOptionToSlot(tile, optionItem, targetIdx);
+      }
+    }
+
+    tile.addEventListener('pointerup', finish);
+    tile.addEventListener('pointercancel', finish);
+  }
+
+  function getSlotIndexAtPoint(x, y) {
+    const slots = els.workRow.querySelectorAll('.work-slot');
+    let bestIdx = -1;
+    let bestDist = 115;
+    slots.forEach((slotEl, idx) => {
+      if (state.filledSlots[idx]) return;
+      const r = slotEl.getBoundingClientRect();
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.bottom - r.height * 0.4));
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = idx;
+      }
+    });
+    return bestIdx;
+  }
+
+  function highlightHoveredSlot(x, y) {
+    const hoverIdx = getSlotIndexAtPoint(x, y);
+    els.workRow.querySelectorAll('.work-slot').forEach((s, idx) => {
+      s.classList.toggle('drag-over', idx === hoverIdx);
+    });
+  }
+
+  function clearHoveredSlots() {
+    els.workRow.querySelectorAll('.work-slot').forEach(s => s.classList.remove('drag-over'));
+  }
+
+  function flyOptionToSlot(tile, optionItem, targetIdx) {
+    AudioEngine.pickup();
+    const fromRect = tile.getBoundingClientRect();
+    const toRect = els.workRow.children[targetIdx].getBoundingClientRect();
+
+    const flyer = document.createElement('div');
+    flyer.style.position = 'fixed';
+    flyer.style.zIndex = '95';
+    flyer.style.pointerEvents = 'none';
+    flyer.style.left = `${fromRect.left + fromRect.width / 2}px`;
+    flyer.style.top = `${fromRect.bottom}px`;
+    flyer.innerHTML = `<div class="story-item size-${optionItem.size}">${renderStoryObjectSVG(state.worldId, optionItem.form, optionItem.color, false)}</div>`;
+    document.body.appendChild(flyer);
+
+    const dx = (toRect.left + toRect.width / 2) - (fromRect.left + fromRect.width / 2);
+    const dy = toRect.bottom - fromRect.bottom;
+
+    const anim = flyer.animate([
+      { transform: 'translate(-50%, -100%) scale(1)' },
+      { transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-100% + ${dy * 0.5 - 36}px)) scale(1.08)` },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-100% + ${dy}px)) scale(1)` }
+    ], {
+      duration: 230,
+      easing: 'cubic-bezier(0.25, 0.85, 0.35, 1)'
+    });
+
+    anim.onfinish = () => {
+      flyer.remove();
+      attemptPlacement(targetIdx, optionItem, tile);
+    };
+  }
+
+  window.addEventListener('load', () => {
+    initHUD();
+    startNewPuzzle();
+  });
+})();
+</script>
+</body>
+</html>
