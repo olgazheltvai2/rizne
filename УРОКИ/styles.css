@@ -391,3 +391,10 @@ html.vlb-desktop-layout header .sm\:inline {
 }
 #lbMainImage.lb-can-pan { cursor: grab !important; }
 #lbMainImage.lb-is-panning { cursor: grabbing !important; }
+
+/* Фікс вікна "Налаштування розмірів": завжди вміщується на екрані з прокруткою */
+#vlbSizePopover {
+  max-height: calc(100vh - 4.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
