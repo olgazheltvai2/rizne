@@ -1,0 +1,408 @@
+:root {
+  --thumb-h: 96px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  background-color: #090d16;
+  color: #f3f4f6;
+  font-family: 'Inter', sans-serif;
+  margin: 0;
+  overflow-x: hidden;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #090d16;
+}
+::-webkit-scrollbar-thumb {
+  background: #1f2937;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #374151;
+}
+
+/* Візуальні картки-мініатюри */
+.card-thumb-box {
+  height: var(--thumb-h);
+  min-width: calc(var(--thumb-h) * 1.15);
+  max-width: calc(var(--thumb-h) * 2.35);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.card-thumb-box:hover {
+  transform: translateY(-2px);
+  z-index: 10;
+}
+.card-add-btn {
+  height: var(--thumb-h);
+  width: calc(var(--thumb-h) * 0.92);
+  min-width: 74px;
+}
+
+/* 1. САЙТ — Насичена блакитно-синя рамка */
+.frame-web {
+  border: 3.5px solid #38bdf8 !important;
+  box-shadow: 0 2px 6px rgba(56, 189, 248, 0.28) !important;
+}
+.frame-web:hover {
+  border-color: #7dd3fc !important;
+  box-shadow: 0 4px 12px rgba(56, 189, 248, 0.5) !important;
+}
+
+/* 2. ЛОКАЛЬНИЙ ФАЙЛ (ПК / ФЛЕШКА) — Насичена смарагдово-зелена рамка */
+.frame-local {
+  border: 3.5px solid #22c55e !important;
+  box-shadow: 0 2px 6px rgba(34, 197, 94, 0.28) !important;
+}
+.frame-local:hover {
+  border-color: #4ade80 !important;
+  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.5) !important;
+}
+
+/* 3. PDF-ФАЙЛ — Насичена малиново-червона рамка */
+.frame-pdf {
+  border: 3.5px solid #f43f5e !important;
+  box-shadow: 0 2px 6px rgba(244, 63, 94, 0.3) !important;
+}
+.frame-pdf:hover {
+  border-color: #fb7185 !important;
+  box-shadow: 0 4px 12px rgba(244, 63, 94, 0.52) !important;
+}
+
+/* 4. НАБІР КАРТИНОК (ГАЛЕРЕЯ ДЛЯ 2-ГО МОНІТОРА) — Насичена фіолетова рамка */
+.frame-gallery {
+  border: 3.5px solid #a855f7 !important;
+  box-shadow: 0 2px 6px rgba(168, 85, 247, 0.3) !important;
+}
+.frame-gallery:hover {
+  border-color: #c084fc !important;
+  box-shadow: 0 4px 12px rgba(168, 85, 247, 0.55) !important;
+}
+
+/* Виділення активного ряду уроку для Ctrl+V */
+.lesson-row-active {
+  border-color: #6366f1 !important;
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.14) 0%, rgba(17, 24, 39, 0.95) 38%) !important;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.5);
+}
+
+.drag-target-row {
+  outline: 2px dashed #818cf8 !important;
+  background-color: rgba(99, 102, 241, 0.15) !important;
+}
+.drag-target-card {
+  outline: 3px solid #fbbf24 !important;
+}
+.drag-target-board {
+  outline: 3px dashed #fbbf24 !important;
+  transform: scale(1.02);
+}
+.modal-bg {
+  background-color: rgba(4, 7, 15, 0.86);
+  backdrop-filter: blur(5px);
+}
+/* ============================================================================
+   Оптимізація рендерингу, плавний скрол, Drag & Drop та чистий інтерфейс (v6.4)
+   ============================================================================ */
+
+/* Плавний скрол без розмиття фону шапкою на кожному кадрі */
+header {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: #090d16 !important;
+}
+
+/* Ізоляція верстки рядків уроків БЕЗ стрибків скролу від content-visibility */
+#lessonsContainer > section[data-lesson-id] {
+  contain: layout style;
+}
+
+/* Стабільний Drag & Drop без блимання та зміщення карток */
+body.vlb-dragging-card .card-thumb-box {
+  transition: none !important;
+}
+body.vlb-dragging-card .card-thumb-box:hover {
+  transform: none !important;
+}
+body.vlb-dragging-card .card-thumb-box > * {
+  pointer-events: none !important;
+}
+
+.card-thumb-box.drag-insert-before {
+  box-shadow: -5px 0 0 0 #fbbf24, -6px 0 18px rgba(251, 191, 36, 0.85) !important;
+}
+.card-thumb-box.drag-insert-before::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  background: #fbbf24;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.card-thumb-box.drag-insert-after {
+  box-shadow: 5px 0 0 0 #fbbf24, 6px 0 18px rgba(251, 191, 36, 0.85) !important;
+}
+.card-thumb-box.drag-insert-after::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 5px;
+  background: #fbbf24;
+  z-index: 40;
+  pointer-events: none;
+}
+
+/* Варіант А: єдина компактна кнопка ⋮ на картці (не перекриває зображення) */
+.vlb-card-menu-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(9, 13, 22, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 25;
+  opacity: 0.72;
+  transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+  padding: 0;
+}
+.card-thumb-box:hover .vlb-card-menu-btn,
+.vlb-card-menu-btn:hover,
+.vlb-card-menu-btn:focus-visible,
+.vlb-card-menu-btn.is-open {
+  opacity: 1;
+  background: rgba(17, 24, 39, 0.96);
+  border-color: #818cf8;
+  color: #ffffff;
+}
+.vlb-card-menu-btn:hover {
+  transform: scale(1.06);
+}
+
+/* Спливаюче меню дій картки (єдине плаваюче меню на body) */
+#vlbCardActionMenu {
+  position: fixed;
+  z-index: 70;
+  min-width: 215px;
+  max-width: 260px;
+  background: #111827;
+  border: 1.5px solid rgba(99, 102, 241, 0.55);
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(9, 13, 22, 0.9);
+  color: #f3f4f6;
+  user-select: none;
+}
+#vlbCardActionMenu .vlb-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e5e7eb;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+#vlbCardActionMenu .vlb-menu-item:hover {
+  background: rgba(79, 70, 229, 0.28);
+  color: #ffffff;
+}
+#vlbCardActionMenu .vlb-menu-item.vlb-menu-danger {
+  color: #fda4af;
+}
+#vlbCardActionMenu .vlb-menu-item.vlb-menu-danger:hover {
+  background: rgba(225, 29, 72, 0.35);
+  color: #ffffff;
+}
+#vlbCardActionMenu .vlb-menu-sep {
+  height: 1px;
+  background: rgba(55, 65, 81, 0.8);
+  margin: 4px 6px;
+}
+
+/* Ховаємо дубльований рядок вкладок піддошок/учнів у верхній панелі */
+#boardTabsBar { display: none !important; }
+#breadcrumbBar + div.w-px { display: none !important; }
+
+/* Назавжди ховаємо текстове нагадування у стрічці фільтрів */
+#infoBanner span.hidden { display: none !important; }
+
+/* Коли око закрите — ховаємо праву панель інструментів, кнопки дошки та фільтр рамок */
+header.vlb-header-compact #vlbRightToolbar,
+header.vlb-header-compact #infoBanner,
+header.vlb-header-compact #vlbBoardManageGroup {
+  display: none !important;
+}
+
+/* Окреме масштабування панелей та папок (вмикається ТІЛЬКИ коли масштаб != 100%, щоб не гальмувати скрол) */
+html.vlb-ui-scaled header,
+html.vlb-ui-scaled footer,
+html.vlb-ui-scaled #lessonsContainer section > div:first-child {
+  zoom: var(--vlb-ui-scale, 1);
+}
+html.vlb-ui-scaled #subboardsSection {
+  zoom: var(--vlb-ui-scale, 1);
+  width: auto !important;
+  max-width: calc(1800px / var(--vlb-ui-scale, 1)) !important;
+}
+
+/* Сітка папок адаптована під rem для стабільного Анти-зуму */
+#subboardsGrid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)) !important;
+  gap: 0.875rem !important;
+}
+
+/* Захист десктопного макета рядків уроків */
+html.vlb-desktop-layout #lessonsContainer section[data-lesson-id] {
+  flex-direction: row !important;
+  align-items: stretch !important;
+}
+html.vlb-desktop-layout #lessonsContainer section[data-lesson-id] > div:first-child {
+  width: 12rem !important;
+  border-bottom-width: 0 !important;
+  border-right-width: 1px !important;
+  padding-bottom: 0 !important;
+  padding-right: 0.75rem !important;
+}
+html.vlb-desktop-layout header .sm\:inline {
+  display: inline !important;
+}
+
+/* Рамка для текстових завдань (Насичена бурштиново-золота) */
+.frame-text {
+  border: 3.5px solid #f59e0b !important;
+  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.28) !important;
+}
+.frame-text:hover {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.52) !important;
+}
+
+/* Повноцінний міні-календар на місяць у рядку уроку */
+.vlb-mini-month-cal {
+  width: 100%;
+  max-width: 11.5rem;
+  background: #090d16;
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  padding: 5px 5px 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  user-select: none;
+}
+.vlb-mini-month-cal:hover {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.45);
+}
+.vlb-mmc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 2px 3px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid #1f2937;
+}
+.vlb-mmc-month {
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #e0e7ff;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vlb-mmc-nodate {
+  font-size: 0.53rem;
+  font-weight: 600;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+.vlb-mmc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.vlb-mmc-wd {
+  text-align: center;
+  font-size: 0.5rem;
+  font-weight: 700;
+  color: #6b7280;
+  line-height: 1.2;
+  padding-bottom: 1px;
+}
+.vlb-mmc-wd.wknd {
+  color: rgba(251, 113, 133, 0.78);
+}
+.vlb-mmc-day {
+  height: 1rem;
+  border-radius: 4px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111827;
+  color: #cbd5e1;
+  border: 1px solid rgba(31, 41, 55, 0.85);
+}
+.vlb-mmc-day.is-today {
+  background: rgba(6, 78, 59, 0.65);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.65);
+}
+.vlb-mmc-day.is-selected {
+  background: #4f46e5;
+  color: #ffffff;
+  border-color: #a5b4fc;
+  box-shadow: 0 0 6px rgba(99, 102, 241, 0.65);
+  font-weight: 900;
+}
+
+/* Курсори для вільного перетягування картинки в зумі */
+#lbViewport {
+  overflow: hidden !important;
+  position: relative !important;
+  user-select: none !important;
+  touch-action: none !important;
+}
+#lbMainImage {
+  transition: none !important;
+  transform-origin: center center !important;
+  will-change: transform;
+}
+#lbMainImage.lb-can-pan { cursor: grab !important; }
+#lbMainImage.lb-is-panning { cursor: grabbing !important; }
+
+/* Фікс вікна "Налаштування розмірів": завжди вміщується на екрані з прокруткою */
+#vlbSizePopover {
+  max-height: calc(100vh - 4.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
