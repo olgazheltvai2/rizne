@@ -1,6 +1,6 @@
 /* ============================================================================
-   core.js — Ядро Візуальної Дошки Уроків (v6.3)
-   Firebase RTDB + IndexedDB + Швидкий Drag & Drop + Вікно останніх 12 уроків
+   core.js — Ядро Візуальної Дошки Уроків (v7.0)
+   Легка хмара state_v3 + дедуплікація прев'ю card_thumbs + IndexedDB + Drag & Drop
    ============================================================================ */
 (function () {
   const BS = String.fromCharCode(92);
@@ -203,7 +203,8 @@
     }
     let stateBytes = 0;
     try {
-      const jsonStr = JSON.stringify(appState);
+      const leanForMeasure = buildLeanStateOnly(appState);
+      const jsonStr = JSON.stringify(leanForMeasure);
       stateBytes = typeof Blob !== 'undefined' ? new Blob([jsonStr]).size : jsonStr.length * 2;
     } catch (e) {}
     return {
@@ -223,18 +224,405 @@
      СХОВИЩЕ ПОВНОРОЗМІРНИХ КАРТИНОК (card_media) ТА ЛЕГКИХ МІНІАТЮР
      ======================================================================== */
   const mediaCache = {};
+  const mediaCacheOrder = [];
+  const MAX_MEDIA_CACHE_ENTRIES = 35;
   const pendingMediaQueue = [];
   const queuedSet = {};
   let isUploadingQueue = false;
   let totalQueuedInBatch = 0;
   let uploadedInBatch = 0;
 
+  function setMediaCache(key, arr) {
+    if (!key || !Array.isArray(arr) || arr.length === 0) return;
+    mediaCache[key] = arr;
+    const pos = mediaCacheOrder.indexOf(key);
+    if (pos !== -1) mediaCacheOrder.splice(pos, 1);
+    mediaCacheOrder.push(key);
+    while (mediaCacheOrder.length > MAX_MEDIA_CACHE_ENTRIES) {
+      let evicted = false;
+      for (let i = 0; i < mediaCacheOrder.length - 1; i++) {
+        const candidate = mediaCacheOrder[i];
+        if (!queuedSet[candidate]) {
+          mediaCacheOrder.splice(i, 1);
+          delete mediaCache[candidate];
+          evicted = true;
+          break;
+        }
+      }
+      if (!evicted) break;
+    }
+  }
+
+  function removeMediaCacheKey(key) {
+    if (!key) return;
+    delete mediaCache[key];
+    const pos = mediaCacheOrder.indexOf(key);
+    if (pos !== -1) mediaCacheOrder.splice(pos, 1);
+  }
+
+  /* ========================================================================
+     ДЕДУПЛІКОВАНІ МІНІАТЮРИ (card_thumbs) ДЛЯ ЛЕГКОЇ БАЗИ state_v3 (< 1 МБ)
+     ======================================================================== */
+  const IDB_ROOT_V3_KEY = 'root_v3';
+  const IDB_UPLOADED_THUMBS_KEY = 'uploaded_thumbs_v3';
+  const THUMB_BATCH_SIZE = 15;
+  const thumbCache = {};
+  let uploadedThumbsMap = {};
+  const pendingThumbQueue = [];
+  const queuedThumbSet = {};
+  let isUploadingThumbQueue = false;
+  let totalThumbsInBatch = 0;
+  let uploadedThumbsInBatch = 0;
+  let thumbUploadRetryCount = 0;
+  let thumbUploadRetryTimer = null;
+  let waitingForThumbsBeforeStatePush = false;
+
+  function isExtractableThumb(imgStr) {
+    return typeof imgStr === 'string' && imgStr.indexOf('data:image/') === 0 && imgStr.length > 300;
+  }
+
+  function computeThumbId(dataUrl) {
+    let h1 = 2166136261;
+    let h2 = 33554467;
+    const len = dataUrl.length;
+    for (let i = 0; i < len; i++) {
+      const ch = dataUrl.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 16777619);
+      h2 = Math.imul(h2 ^ ch, 2654435761);
+    }
+    return 'th_' + len + '_' + (h1 >>> 0).toString(36) + '_' + (h2 >>> 0).toString(36);
+  }
+
+  function extractThumbsAndBuildLeanState(stateObj, queueCloudUpload) {
+    const newLocalThumbs = [];
+    const seenNewLocal = {};
+    if (!stateObj || !Array.isArray(stateObj.boards)) {
+      return { leanState: stateObj, newLocalThumbs: newLocalThumbs };
+    }
+
+    const leanBoards = stateObj.boards.map(function (b) {
+      const leanLessons = (b.lessons || []).map(function (l) {
+        const leanCards = (l.cards || []).map(function (c) {
+          if (!c) return c;
+          const imgStr = c.image;
+          if (isExtractableThumb(imgStr)) {
+            let tid = c.thumbId;
+            if (!tid || thumbCache[tid] !== imgStr) {
+              tid = computeThumbId(imgStr);
+              c.thumbId = tid;
+              if (!thumbCache[tid]) {
+                thumbCache[tid] = imgStr;
+                if (!seenNewLocal[tid]) {
+                  seenNewLocal[tid] = true;
+                  newLocalThumbs.push(['thumb_' + tid, imgStr]);
+                }
+              } else {
+                // Однакові мініатюри в пам'яті посилаються на один рядок (економія ОЗП)
+                c.image = thumbCache[tid];
+              }
+            }
+            if (queueCloudUpload && !uploadedThumbsMap[tid]) {
+              enqueueThumbUpload(tid);
+            }
+          }
+
+          const leanCard = {};
+          const keys = Object.keys(c);
+          for (let ki = 0; ki < keys.length; ki++) {
+            const k = keys[ki];
+            if (k === 'gallery') continue;
+            if (k === 'image' && c.thumbId && isExtractableThumb(c.image)) continue;
+            leanCard[k] = c[k];
+          }
+          return leanCard;
+        });
+
+        const leanLesson = {};
+        const lKeys = Object.keys(l);
+        for (let li = 0; li < lKeys.length; li++) {
+          const k = lKeys[li];
+          leanLesson[k] = (k === 'cards') ? leanCards : l[k];
+        }
+        return leanLesson;
+      });
+
+      const leanBoard = {};
+      const bKeys = Object.keys(b);
+      for (let bi = 0; bi < bKeys.length; bi++) {
+        const k = bKeys[bi];
+        leanBoard[k] = (k === 'lessons') ? leanLessons : b[k];
+      }
+      return leanBoard;
+    });
+
+    const leanState = {};
+    const sKeys = Object.keys(stateObj);
+    for (let si = 0; si < sKeys.length; si++) {
+      const k = sKeys[si];
+      leanState[k] = (k === 'boards') ? leanBoards : stateObj[k];
+    }
+    leanState.schemaVersion = 8;
+    return { leanState: leanState, newLocalThumbs: newLocalThumbs };
+  }
+
+  function buildLeanStateOnly(stateObj) {
+    return extractThumbsAndBuildLeanState(stateObj, false).leanState;
+  }
+
+  function enqueueThumbUpload(thumbId) {
+    if (!thumbId || uploadedThumbsMap[thumbId] || queuedThumbSet[thumbId]) return;
+    queuedThumbSet[thumbId] = true;
+    pendingThumbQueue.push(thumbId);
+    totalThumbsInBatch++;
+  }
+
+  function queueAllUnuploadedThumbsInState(stateObj) {
+    if (!stateObj || !Array.isArray(stateObj.boards)) return 0;
+    let added = 0;
+    stateObj.boards.forEach(function (b) {
+      (b.lessons || []).forEach(function (l) {
+        (l.cards || []).forEach(function (c) {
+          if (!c) return;
+          if (isExtractableThumb(c.image)) {
+            if (!c.thumbId || thumbCache[c.thumbId] !== c.image) {
+              c.thumbId = computeThumbId(c.image);
+              if (!thumbCache[c.thumbId]) {
+                thumbCache[c.thumbId] = c.image;
+              } else {
+                c.image = thumbCache[c.thumbId];
+              }
+            }
+          }
+          if (c.thumbId && !uploadedThumbsMap[c.thumbId] && !queuedThumbSet[c.thumbId]) {
+            enqueueThumbUpload(c.thumbId);
+            added++;
+          }
+        });
+      });
+    });
+    return added;
+  }
+
+  function hydrateStateWithThumbs(stateObj) {
+    if (!stateObj || !Array.isArray(stateObj.boards)) return Promise.resolve(false);
+    const neededSet = {};
+    const neededIds = [];
+
+    stateObj.boards.forEach(function (b) {
+      (b.lessons || []).forEach(function (l) {
+        (l.cards || []).forEach(function (c) {
+          if (!c) return;
+          if (c.thumbId) {
+            if (thumbCache[c.thumbId]) {
+              c.image = thumbCache[c.thumbId];
+            } else if (isExtractableThumb(c.image)) {
+              thumbCache[c.thumbId] = c.image;
+            } else if (!neededSet[c.thumbId]) {
+              neededSet[c.thumbId] = true;
+              neededIds.push(c.thumbId);
+            }
+          }
+        });
+      });
+    });
+
+    function applyCachedThumbs() {
+      let hydratedAny = false;
+      stateObj.boards.forEach(function (b) {
+        (b.lessons || []).forEach(function (l) {
+          (l.cards || []).forEach(function (c) {
+            if (c && c.thumbId && thumbCache[c.thumbId]) {
+              if (c.image !== thumbCache[c.thumbId]) {
+                c.image = thumbCache[c.thumbId];
+                hydratedAny = true;
+              }
+            }
+          });
+        });
+      });
+      return hydratedAny;
+    }
+
+    if (neededIds.length === 0) {
+      return Promise.resolve(false);
+    }
+
+    const idbKeys = neededIds.map(function (tid) { return 'thumb_' + tid; });
+    return idbGetMany(idbKeys).then(function (localMap) {
+      const stillMissing = [];
+      neededIds.forEach(function (tid) {
+        const val = localMap['thumb_' + tid];
+        if (typeof val === 'string' && val.length > 0) {
+          thumbCache[tid] = val;
+        } else {
+          stillMissing.push(tid);
+        }
+      });
+
+      if (stillMissing.length === 0 || !fbThumbsRootRef) {
+        return applyCachedThumbs();
+      }
+
+      updateCloudBadge('saving', "Завантажую прев'ю (" + stillMissing.length + ')...');
+
+      if (stillMissing.length > 35) {
+        // Новий пристрій або масова синхронізація: забираємо всі прев'ю одним запитом
+        return fbThumbsRootRef.once('value').then(function (snap) {
+          const allRemote = snap.val() || {};
+          const toSaveLocal = [];
+          let uploadedMapChanged = false;
+          stillMissing.forEach(function (tid) {
+            if (typeof allRemote[tid] === 'string' && allRemote[tid].length > 0) {
+              thumbCache[tid] = allRemote[tid];
+              toSaveLocal.push(['thumb_' + tid, allRemote[tid]]);
+              if (!uploadedThumbsMap[tid]) {
+                uploadedThumbsMap[tid] = 1;
+                uploadedMapChanged = true;
+              }
+            }
+          });
+          if (uploadedMapChanged) {
+            toSaveLocal.push([IDB_UPLOADED_THUMBS_KEY, uploadedThumbsMap]);
+          }
+          if (toSaveLocal.length > 0) {
+            idbPutMany(toSaveLocal);
+          }
+          return applyCachedThumbs();
+        }).catch(function () {
+          return applyCachedThumbs();
+        });
+      }
+
+      // Звичайне оновлення між ноутбуками: забираємо ЛИШЕ кілька нових прев'ю
+      const tasks = stillMissing.map(function (tid) {
+        return fbThumbsRootRef.child(tid).once('value').then(function (snap) {
+          const val = snap.val();
+          if (typeof val === 'string' && val.length > 0) {
+            thumbCache[tid] = val;
+            uploadedThumbsMap[tid] = 1;
+            return ['thumb_' + tid, val];
+          }
+          return null;
+        }).catch(function () { return null; });
+      });
+
+      return Promise.all(tasks).then(function (results) {
+        const toSaveLocal = results.filter(Boolean);
+        if (toSaveLocal.length > 0) {
+          toSaveLocal.push([IDB_UPLOADED_THUMBS_KEY, uploadedThumbsMap]);
+          idbPutMany(toSaveLocal);
+        }
+        return applyCachedThumbs();
+      });
+    });
+  }
+
+  function processThumbUploadQueue() {
+    if (isUploadingThumbQueue) return;
+    if (!fbThumbsRootRef || pendingThumbQueue.length === 0) {
+      if (pendingThumbQueue.length === 0 && totalThumbsInBatch > 0) {
+        totalThumbsInBatch = 0;
+        uploadedThumbsInBatch = 0;
+      }
+      if (waitingForThumbsBeforeStatePush) {
+        waitingForThumbsBeforeStatePush = false;
+        flushCloudPushNow();
+      } else if (pendingMediaQueue.length === 0 && !hasPendingCloudPush) {
+        updateCloudBadge('online', 'Хмара синхронізована ✓');
+      }
+      return;
+    }
+
+    isUploadingThumbQueue = true;
+    const batchIds = pendingThumbQueue.slice(0, THUMB_BATCH_SIZE);
+    const doneNow = Math.min(uploadedThumbsInBatch + batchIds.length, totalThumbsInBatch);
+    if (totalThumbsInBatch > THUMB_BATCH_SIZE) {
+      updateCloudBadge('saving', "Оптимізую прев'ю (" + doneNow + '/' + totalThumbsInBatch + ')...');
+    } else {
+      updateCloudBadge('saving', 'Зберігаю...');
+    }
+
+    const missingInMem = batchIds.filter(function (tid) { return !thumbCache[tid]; });
+    const loadMissingPromise = missingInMem.length > 0
+      ? idbGetMany(missingInMem.map(function (tid) { return 'thumb_' + tid; }))
+      : Promise.resolve({});
+
+    loadMissingPromise.then(function (loadedMap) {
+      const updatePayload = {};
+      const validIds = [];
+      batchIds.forEach(function (tid) {
+        const val = thumbCache[tid] || loadedMap['thumb_' + tid];
+        if (typeof val === 'string' && val.length > 0) {
+          thumbCache[tid] = val;
+          updatePayload[tid] = val;
+          validIds.push(tid);
+        }
+      });
+
+      const finishBatch = function () {
+        for (let i = 0; i < batchIds.length; i++) {
+          const tid = batchIds[i];
+          const qPos = pendingThumbQueue.indexOf(tid);
+          if (qPos !== -1) pendingThumbQueue.splice(qPos, 1);
+          delete queuedThumbSet[tid];
+          if (validIds.indexOf(tid) !== -1) {
+            uploadedThumbsMap[tid] = 1;
+          }
+        }
+        uploadedThumbsInBatch += batchIds.length;
+        thumbUploadRetryCount = 0;
+        idbPut(IDB_UPLOADED_THUMBS_KEY, uploadedThumbsMap);
+        isUploadingThumbQueue = false;
+
+        if (pendingThumbQueue.length === 0) {
+          totalThumbsInBatch = 0;
+          uploadedThumbsInBatch = 0;
+          if (waitingForThumbsBeforeStatePush || hasPendingCloudPush) {
+            waitingForThumbsBeforeStatePush = false;
+            flushCloudPushNow();
+          } else if (pendingMediaQueue.length === 0) {
+            updateCloudBadge('online', 'Хмара синхронізована ✓');
+          }
+        } else {
+          setTimeout(processThumbUploadQueue, 120);
+        }
+      };
+
+      if (validIds.length === 0) {
+        finishBatch();
+        return;
+      }
+
+      fbThumbsRootRef.update(updatePayload).then(finishBatch).catch(function () {
+        isUploadingThumbQueue = false;
+        if (thumbUploadRetryCount < 3) {
+          thumbUploadRetryCount++;
+          updateCloudBadge('saving', 'Повтор синхронізації (' + thumbUploadRetryCount + '/3)...');
+          if (thumbUploadRetryTimer) clearTimeout(thumbUploadRetryTimer);
+          thumbUploadRetryTimer = setTimeout(processThumbUploadQueue, 4000);
+        } else {
+          updateCloudBadge('offline', 'Помилка мережі (клік — повторити)');
+        }
+      });
+    });
+  }
+
   let fbBoardRef = null;
   let fbMetaRef = null;
+  let fbThumbsRootRef = null;
+  let fbLegacyBoardRef = null;
+  let fbLegacyMetaRef = null;
   let fbMediaRootRef = null;
   let isApplyingRemoteUpdate = false;
   let pushDebounceTimer = null;
   let hasPendingCloudPush = false;
+  let localSaveTimer = null;
+  let pendingLocalSaveNotify = false;
+  let hasPendingLocalSave = false;
+  let pendingTabSyncReload = false;
+  let suppressLessonRenderNotify = false;
+  let lastAppliedCoreThumbH = '';
   let idbInstancePromise = null;
   const tabSyncChannel = (typeof BroadcastChannel !== 'undefined')
     ? new BroadcastChannel('VisualLessonBoard_LocalTabSync_v4')
@@ -310,20 +698,64 @@
     }).catch(function () { return false; });
   }
 
+  function idbGetMany(keys) {
+    if (!Array.isArray(keys) || keys.length === 0) return Promise.resolve({});
+    return openIDB().then(function (db) {
+      return new Promise(function (resolve) {
+        const result = {};
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const store = tx.objectStore(IDB_STORE);
+          keys.forEach(function (k) {
+            const req = store.get(k);
+            req.onsuccess = function () {
+              if (typeof req.result !== 'undefined') result[k] = req.result;
+            };
+          });
+          tx.oncomplete = function () { resolve(result); };
+          tx.onerror = function () { resolve(result); };
+          tx.onabort = function () { resolve(result); };
+        } catch (e) {
+          resolve(result);
+        }
+      });
+    }).catch(function () { return {}; });
+  }
+
+  function idbPutMany(entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return Promise.resolve(true);
+    return openIDB().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          for (let i = 0; i < entries.length; i++) {
+            store.put(entries[i][1], entries[i][0]);
+          }
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    }).catch(function () { return false; });
+  }
+
   function createThumbnailDataUrl(srcDataUrl) {
     return new Promise(function (resolve) {
       if (!srcDataUrl || typeof srcDataUrl !== 'string') {
         return resolve('');
       }
-      if (srcDataUrl.indexOf('data:image/svg') === 0 || srcDataUrl.indexOf('http') === 0 || srcDataUrl.length < 14000) {
+      if (srcDataUrl.indexOf('data:image/svg') === 0 || srcDataUrl.indexOf('http') === 0 || srcDataUrl.length < 3500) {
         return resolve(srcDataUrl);
       }
       const img = new Image();
       img.onload = function () {
         try {
           const canvas = document.createElement('canvas');
-          const maxH = 120;
-          const maxW = 240;
+          const maxH = 140;
+          const maxW = 280;
           let w = img.naturalWidth || img.width || 220;
           let h = img.naturalHeight || img.height || 120;
           if (h > maxH) { w = Math.round(w * (maxH / h)); h = maxH; }
@@ -371,8 +803,9 @@
 
   function saveCardMediaLocalAndQueueCloud(mediaKey, galleryArray, uploadToCloud) {
     if (!mediaKey || !Array.isArray(galleryArray) || galleryArray.length === 0) return;
-    mediaCache[mediaKey] = galleryArray.slice();
-    idbPut('media_' + mediaKey, mediaCache[mediaKey]);
+    const copyArr = galleryArray.slice();
+    setMediaCache(mediaKey, copyArr);
+    idbPut('media_' + mediaKey, copyArr);
     if (uploadToCloud) {
       enqueueCardMediaUpload(mediaKey);
     }
@@ -382,7 +815,7 @@
     if (!mediaKey) return;
     // ЗАПОБІЖНИК: ніколи не видаляємо спільну картинку, якщо вона ще використовується в інших уроках!
     if (isMediaKeyStillUsed(mediaKey, null)) return;
-    delete mediaCache[mediaKey];
+    removeMediaCacheKey(mediaKey);
     idbDelete('media_' + mediaKey);
     if (fbMediaRootRef) {
       fbMediaRootRef.child(mediaKey).remove().catch(function () {});
@@ -404,15 +837,17 @@
     const mKey = getCardMediaKey(card);
     if (!mKey) return Promise.resolve(card.image ? [card.image] : []);
     if (Array.isArray(card.gallery) && card.gallery.length > 0) {
-      mediaCache[mKey] = card.gallery.slice();
-      return Promise.resolve(mediaCache[mKey]);
+      const copyArr = card.gallery.slice();
+      setMediaCache(mKey, copyArr);
+      return Promise.resolve(copyArr);
     }
     if (mediaCache[mKey] && mediaCache[mKey].length > 0) {
+      setMediaCache(mKey, mediaCache[mKey]);
       return Promise.resolve(mediaCache[mKey]);
     }
     return idbGet('media_' + mKey).then(function (localArr) {
       if (Array.isArray(localArr) && localArr.length > 0) {
-        mediaCache[mKey] = localArr;
+        setMediaCache(mKey, localArr);
         return localArr;
       }
       if (fbMediaRootRef) {
@@ -420,7 +855,7 @@
           const val = snap.val();
           const remoteArr = val && Array.isArray(val.gallery) ? val.gallery : (Array.isArray(val) ? val : null);
           if (remoteArr && remoteArr.length > 0) {
-            mediaCache[mKey] = remoteArr;
+            setMediaCache(mKey, remoteArr);
             idbPut('media_' + mKey, remoteArr);
             return remoteArr;
           }
@@ -484,7 +919,9 @@
         if (pendingMediaQueue.length === 0) {
           totalQueuedInBatch = 0;
           uploadedInBatch = 0;
-          updateCloudBadge('online', 'Хмара синхронізована ✓');
+          if (pendingThumbQueue.length === 0 && !hasPendingCloudPush) {
+            updateCloudBadge('online', 'Хмара синхронізована ✓');
+          }
         } else {
           processMediaUploadQueue();
         }
@@ -515,7 +952,7 @@
             delete card.gallery;
             anyChanged = true;
 
-            mediaCache[mKey] = fullImages;
+            setMediaCache(mKey, fullImages);
             idbPut('media_' + mKey, fullImages);
             if (shouldUploadMigratedMedia) {
               enqueueCardMediaUpload(mKey);
@@ -612,66 +1049,64 @@
     }
   }
 
-  function pullFullStateFromCloud(forceReplace) {
-    if (!fbBoardRef) return Promise.resolve();
-    updateCloudBadge('saving', 'Оновлюю з хмари...');
-    return fbBoardRef.once('value').then(function (snap) {
+  function pullFullStateFromCloud(forceReplace, fromLegacyV2) {
+    const targetRef = fromLegacyV2 ? fbLegacyBoardRef : fbBoardRef;
+    if (!targetRef) return Promise.resolve();
+    updateCloudBadge('saving', fromLegacyV2 ? 'Переношу базу в легкий формат...' : 'Оновлюю з хмари...');
+    return targetRef.once('value').then(function (snap) {
       const cloudVal = snap.val();
       if (cloudVal && Array.isArray(cloudVal.boards)) {
         const cloudClean = normalizeAndCleanState(cloudVal);
-        const cloudTime = cloudClean.updatedAt || 0;
-        const localTime = appState.updatedAt || 0;
-        const localCardsCount = countTotalCards(appState);
-        const cloudCardsCount = countTotalCards(cloudClean);
+        return hydrateStateWithThumbs(cloudClean).then(function () {
+          const cloudTime = cloudClean.updatedAt || 0;
+          const localTime = appState.updatedAt || 0;
+          const localCardsCount = countTotalCards(appState);
+          const cloudCardsCount = countTotalCards(cloudClean);
 
-        if (forceReplace || appState.isInitialTemplate || cloudTime > localTime || (cloudTime === localTime && cloudCardsCount >= localCardsCount)) {
-          isApplyingRemoteUpdate = true;
-          const keepActiveBoard = appState.activeBoardId;
-          const keepActiveLesson = appState.activeLessonId;
-          const keepThumbH = appState.thumbHeight;
-          appState = cloudClean;
-          appState.isInitialTemplate = false;
-          if (keepActiveBoard && getBoardById(keepActiveBoard)) {
-            appState.activeBoardId = keepActiveBoard;
-          }
-          if (keepActiveLesson) {
-            appState.activeLessonId = keepActiveLesson;
-          }
-          if (keepThumbH) {
-            appState.thumbHeight = keepThumbH;
-          }
-          return migrateAndOptimizeState(appState, true).then(function (changed) {
-            if (!appState.updatedAt) {
-              appState.updatedAt = Date.now();
+          if (forceReplace || appState.isInitialTemplate || cloudTime > localTime || (cloudTime === localTime && cloudCardsCount >= localCardsCount)) {
+            isApplyingRemoteUpdate = true;
+            const keepActiveBoard = appState.activeBoardId;
+            const keepActiveLesson = appState.activeLessonId;
+            const keepThumbH = appState.thumbHeight;
+            appState = cloudClean;
+            appState.isInitialTemplate = false;
+            if (keepActiveBoard && getBoardById(keepActiveBoard)) {
+              appState.activeBoardId = keepActiveBoard;
             }
-            notifyStateChanged();
-            saveLocalOnly(false);
-            renderApp();
-            isApplyingRemoteUpdate = false;
-            if (changed) {
+            if (keepActiveLesson) {
+              appState.activeLessonId = keepActiveLesson;
+            }
+            if (keepThumbH) {
+              appState.thumbHeight = keepThumbH;
+            }
+            return migrateAndOptimizeState(appState, true).then(function (changed) {
+              if (!appState.updatedAt) {
+                appState.updatedAt = Date.now();
+              }
+              notifyStateChanged();
+              saveLocalOnly(false, true);
+              renderApp();
+              isApplyingRemoteUpdate = false;
+              if (changed || fromLegacyV2) {
+                pushStateToFirebase(true);
+              } else if (pendingMediaQueue.length === 0 && pendingThumbQueue.length === 0) {
+                updateCloudBadge('online', 'Хмара синхронізована ✓');
+              }
+            });
+          } else {
+            const merged = localTime >= cloudTime
+              ? mergeUnuploadedLocalCardsIntoCloud(cloudClean, appState)
+              : mergeUnuploadedLocalCardsIntoCloud(appState, cloudClean);
+            appState = merged.state;
+            appState.isInitialTemplate = false;
+            return migrateAndOptimizeState(appState, true).then(function () {
+              notifyStateChanged();
+              saveLocalOnly(true, true);
+              renderApp();
               pushStateToFirebase(true);
-            } else if (fbMetaRef) {
-              fbMetaRef.set({
-                updatedAt: appState.updatedAt,
-                clientId: appState.clientId || MY_CLIENT_ID
-              }).catch(function () {});
-            }
-            if (pendingMediaQueue.length === 0) {
-              updateCloudBadge('online', 'Хмара синхронізована ✓');
-            }
-          });
-        } else {
-          const merged = localTime >= cloudTime
-            ? mergeUnuploadedLocalCardsIntoCloud(cloudClean, appState)
-            : mergeUnuploadedLocalCardsIntoCloud(appState, cloudClean);
-          appState = merged.state;
-          appState.isInitialTemplate = false;
-          return migrateAndOptimizeState(appState, true).then(function () {
-            saveLocalOnly(true);
-            renderApp();
-            pushStateToFirebase(true);
-          });
-        }
+            });
+          }
+        });
       } else {
         if (!appState.isInitialTemplate) {
           pushStateToFirebase(true);
@@ -694,22 +1129,24 @@
         });
       }
       const db = firebase.database();
-      fbBoardRef = db.ref('visual_lesson_board_olga/state_v2');
-      fbMetaRef = db.ref('visual_lesson_board_olga/meta');
+      // Новий легкий формат v3 (структура < 1 МБ + спільні прев'ю card_thumbs); старий state_v2 залишається недоторканим бекапом!
+      fbBoardRef = db.ref('visual_lesson_board_olga/state_v3');
+      fbMetaRef = db.ref('visual_lesson_board_olga/meta_v3');
+      fbThumbsRootRef = db.ref('visual_lesson_board_olga/card_thumbs');
+      fbLegacyBoardRef = db.ref('visual_lesson_board_olga/state_v2');
+      fbLegacyMetaRef = db.ref('visual_lesson_board_olga/meta');
       fbMediaRootRef = db.ref('visual_lesson_board_olga/card_media');
 
       // Локальна синхронізація між вкладками одного браузера БЕЗ витрати трафіку Firebase
-      if (tabSyncChannel) {
-        tabSyncChannel.onmessage = function (ev) {
-          const msg = ev && ev.data;
-          if (!msg || msg.clientId === MY_CLIENT_ID || msg.type !== 'idb-updated') return;
-          if (msg.updatedAt && msg.updatedAt <= (appState.updatedAt || 0)) return;
-          idbGet('root').then(function (freshLocal) {
-            if (!freshLocal || !Array.isArray(freshLocal.boards)) return;
+      function reloadStateFromLocalIDB() {
+        idbGet(IDB_ROOT_V3_KEY).then(function (freshLocal) {
+          if (!freshLocal || !Array.isArray(freshLocal.boards)) return;
+          const cleaned = normalizeAndCleanState(freshLocal);
+          return hydrateStateWithThumbs(cleaned).then(function () {
             isApplyingRemoteUpdate = true;
             const keepActiveBoard = appState.activeBoardId;
             const keepActiveLesson = appState.activeLessonId;
-            appState = normalizeAndCleanState(freshLocal);
+            appState = cleaned;
             appState.isInitialTemplate = false;
             if (keepActiveBoard && getBoardById(keepActiveBoard)) appState.activeBoardId = keepActiveBoard;
             if (keepActiveLesson) appState.activeLessonId = keepActiveLesson;
@@ -717,17 +1154,42 @@
             renderApp();
             isApplyingRemoteUpdate = false;
           });
+        });
+      }
+
+      if (tabSyncChannel) {
+        tabSyncChannel.onmessage = function (ev) {
+          const msg = ev && ev.data;
+          if (!msg || msg.clientId === MY_CLIENT_ID || (msg.type !== 'idb-updated' && msg.type !== 'idb-v3-updated')) return;
+          if (msg.updatedAt && msg.updatedAt <= (appState.updatedAt || 0)) return;
+          if (document.visibilityState === 'hidden') {
+            pendingTabSyncReload = true;
+            return;
+          }
+          reloadStateFromLocalIDB();
         };
       }
 
-      // Клік по індикатору хмари — примусова синхронізація за бажанням
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && pendingTabSyncReload) {
+          pendingTabSyncReload = false;
+          reloadStateFromLocalIDB();
+        }
+      });
+
+      // Клік по індикатору хмари — примусова синхронізація або повтор після помилки мережі
       const badgeEl = document.getElementById('cloudStatusBadge');
       if (badgeEl && !badgeEl.dataset.syncClickBound) {
         badgeEl.dataset.syncClickBound = '1';
         badgeEl.style.cursor = 'pointer';
-        badgeEl.title = 'Економний режим трафіку активний. Клікніть, щоб примусово перевірити оновлення з хмари.';
+        badgeEl.title = 'Легкий режим v3 активний (< 1 МБ). Клікніть, щоб синхронізуватися з хмарою.';
         badgeEl.addEventListener('click', function () {
-          pullFullStateFromCloud(false);
+          thumbUploadRetryCount = 0;
+          if (pendingThumbQueue.length > 0 || hasPendingCloudPush || waitingForThumbsBeforeStatePush) {
+            flushCloudPushNow();
+          } else {
+            pullFullStateFromCloud(false, false);
+          }
         });
       }
 
@@ -735,35 +1197,59 @@
         processMediaUploadQueue();
       }
 
-      // ЕКОНОМНИЙ СТАРТ: спершу читаємо крихітний маркер meta (~60 байт замість усієї бази!)
+      // Якщо локально завантажились без частини прев'ю — дотягуємо їх
+      hydrateStateWithThumbs(appState).then(function (hydratedAny) {
+        if (hydratedAny) renderApp();
+      });
+
+      // ЕКОНОМНИЙ СТАРТ v3: спершу читаємо крихітний маркер meta_v3 (~60 байт!)
       fbMetaRef.once('value').then(function (metaSnap) {
         const meta = metaSnap.val();
         const localTime = appState.updatedAt || 0;
 
         if (meta && typeof meta.updatedAt === 'number') {
           if (!appState.isInitialTemplate && localTime >= meta.updatedAt) {
-            // Локальна копія в IndexedDB вже найсвіжіша — НЕ скачуємо state_v2 (0 байт трафіку!)
             if (localTime > meta.updatedAt) {
               pushStateToFirebase(true);
-            } else if (pendingMediaQueue.length === 0) {
-              updateCloudBadge('online', 'Хмара синхронізована ✓');
+            } else {
+              const missingUploadCount = queueAllUnuploadedThumbsInState(appState);
+              if (missingUploadCount > 0) {
+                processThumbUploadQueue();
+              } else if (pendingMediaQueue.length === 0) {
+                updateCloudBadge('online', 'Хмара синхронізована ✓');
+              }
             }
           } else {
-            // У хмарі новіша версія (наприклад, правили з іншого ноутбука) — скачуємо один раз
-            pullFullStateFromCloud(false);
+            // У хмарі новіша версія (наприклад, правили з іншого ноутбука) — скачуємо легкий state_v3
+            pullFullStateFromCloud(false, false);
           }
         } else {
-          // Перший запуск після оновлення коду — синхронізуємося один раз і створюємо meta
-          pullFullStateFromCloud(false);
+          // Перший запуск v7.0: state_v3 ще немає в хмарі — безпечно мігруємо з локальної бази або legacy state_v2
+          fbLegacyMetaRef.once('value').then(function (legacyMetaSnap) {
+            const legMeta = legacyMetaSnap.val();
+            const legTime = (legMeta && typeof legMeta.updatedAt === 'number') ? legMeta.updatedAt : 0;
+            if (appState.isInitialTemplate || (legTime > localTime)) {
+              pullFullStateFromCloud(false, true);
+            } else {
+              // Локальна база найсвіжіша (усі правки на місці!) — вивантажуємо в легкий state_v3 + card_thumbs
+              pushStateToFirebase(true);
+            }
+          }).catch(function () {
+            if (!appState.isInitialTemplate) {
+              pushStateToFirebase(true);
+            } else {
+              pullFullStateFromCloud(false, true);
+            }
+          });
         }
 
-        // Слухаємо ТІЛЬКИ крихітний meta (~60 байт), а НЕ важкий state_v2!
+        // Слухаємо ТІЛЬКИ крихітний meta_v3 (~60 байт)
         fbMetaRef.on('value', function (liveMetaSnap) {
           const liveMeta = liveMetaSnap.val();
           if (!liveMeta || typeof liveMeta.updatedAt !== 'number') return;
           if (liveMeta.clientId === MY_CLIENT_ID) return;
           if (liveMeta.updatedAt <= (appState.updatedAt || 0)) return;
-          pullFullStateFromCloud(false);
+          pullFullStateFromCloud(false, false);
         });
       }).catch(function () {
         updateCloudBadge('offline', 'Офлайн');
@@ -779,30 +1265,50 @@
       clearTimeout(pushDebounceTimer);
       pushDebounceTimer = null;
     }
-    hasPendingCloudPush = false;
-    if (pendingMediaQueue.length === 0) {
-      updateCloudBadge('saving', 'Зберігаю...');
-    }
+
     appState.isInitialTemplate = false;
     if (!appState.updatedAt) appState.updatedAt = Date.now();
     appState.clientId = MY_CLIENT_ID;
-    const tsToWrite = appState.updatedAt;
 
-    fbBoardRef.set(appState).then(function () {
+    const extracted = extractThumbsAndBuildLeanState(appState, true);
+    if (extracted.newLocalThumbs.length > 0) {
+      idbPutMany(extracted.newLocalThumbs);
+    }
+
+    // Спочатку гарантовано завантажуємо нові/відсутні прев'ю у card_thumbs, і лише потім оновлюємо state_v3 + meta_v3
+    if (pendingThumbQueue.length > 0) {
+      waitingForThumbsBeforeStatePush = true;
+      hasPendingCloudPush = true;
+      processThumbUploadQueue();
+      return;
+    }
+
+    hasPendingCloudPush = false;
+    waitingForThumbsBeforeStatePush = false;
+    if (pendingMediaQueue.length === 0) {
+      updateCloudBadge('saving', 'Зберігаю...');
+    }
+
+    const tsToWrite = appState.updatedAt;
+    const leanToWrite = extracted.leanState;
+
+    fbBoardRef.set(leanToWrite).then(function () {
       if (fbMetaRef) {
         return fbMetaRef.set({
           updatedAt: tsToWrite,
-          clientId: MY_CLIENT_ID
+          clientId: MY_CLIENT_ID,
+          schemaVersion: 8
         });
       }
     }).then(function () {
-      if (pendingMediaQueue.length === 0) {
+      if (pendingMediaQueue.length === 0 && pendingThumbQueue.length === 0 && !hasPendingCloudPush) {
         updateCloudBadge('online', 'Хмара синхронізована ✓');
-      } else {
+      } else if (pendingMediaQueue.length > 0) {
         processMediaUploadQueue();
       }
     }).catch(function () {
-      updateCloudBadge('offline', 'Помилка мережі');
+      hasPendingCloudPush = true;
+      updateCloudBadge('offline', 'Помилка мережі (клік — повторити)');
     });
   }
 
@@ -817,7 +1323,7 @@
       flushCloudPushNow();
       return;
     }
-    if (pendingMediaQueue.length === 0) {
+    if (pendingMediaQueue.length === 0 && pendingThumbQueue.length === 0) {
       updateCloudBadge('saving', 'Зберігаю...');
     }
     pushDebounceTimer = setTimeout(function () {
@@ -826,15 +1332,15 @@
   }
 
   window.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden' && hasPendingCloudPush) {
-      flushCloudPushNow();
+    if (document.visibilityState === 'hidden') {
+      if (hasPendingLocalSave) flushLocalSaveNow();
+      if (hasPendingCloudPush) flushCloudPushNow();
     }
   });
 
   window.addEventListener('beforeunload', function () {
-    if (hasPendingCloudPush) {
-      flushCloudPushNow();
-    }
+    if (hasPendingLocalSave) flushLocalSaveNow();
+    if (hasPendingCloudPush) flushCloudPushNow();
   });
 
   /* ========================================================================
@@ -1277,33 +1783,52 @@ function normalizeUrlForReuse(rawUrl) {
       }
     } catch (e) {}
 
-    idbGet('root').then(function (idbResult) {
-      let chosenState = null;
-      if (idbResult && Array.isArray(idbResult.boards) && idbResult.boards.length > 0) {
-        chosenState = normalizeAndCleanState(idbResult);
-        if (lsParsed && countTotalCards(lsParsed) > countTotalCards(chosenState)) {
-          chosenState = mergeUnuploadedLocalCardsIntoCloud(lsParsed, chosenState).state;
-        }
-      } else if (lsParsed) {
-        chosenState = lsParsed;
+    idbGetMany([IDB_ROOT_V3_KEY, IDB_UPLOADED_THUMBS_KEY]).then(function (v3Data) {
+      if (v3Data && v3Data[IDB_UPLOADED_THUMBS_KEY] && typeof v3Data[IDB_UPLOADED_THUMBS_KEY] === 'object') {
+        uploadedThumbsMap = v3Data[IDB_UPLOADED_THUMBS_KEY];
       }
 
-      if (chosenState) {
-        appState = chosenState;
-        appState.isInitialTemplate = false;
-        notifyStateChanged();
-        renderApp();
-        migrateAndOptimizeState(appState, true).then(function (wasMigrated) {
-          saveLocalOnly();
-          try { window.localStorage.removeItem(LS_KEY); } catch (e) {}
-          if (wasMigrated) {
-            renderApp();
-          }
+      const v3Root = v3Data ? v3Data[IDB_ROOT_V3_KEY] : null;
+      if (v3Root && Array.isArray(v3Root.boards) && v3Root.boards.length > 0) {
+        const cleanedV3 = normalizeAndCleanState(v3Root);
+        return hydrateStateWithThumbs(cleanedV3).then(function () {
+          appState = cleanedV3;
+          appState.isInitialTemplate = false;
+          notifyStateChanged();
+          renderApp();
           initFirebaseAutoCloud();
         });
-      } else {
-        initFirebaseAutoCloud();
       }
+
+      // Перший запуск v7.0: підхоплюємо вашу повну локальну базу з попередньої версії ('root')
+      return idbGet('root').then(function (idbResult) {
+        let chosenState = null;
+        if (idbResult && Array.isArray(idbResult.boards) && idbResult.boards.length > 0) {
+          chosenState = normalizeAndCleanState(idbResult);
+          if (lsParsed && countTotalCards(lsParsed) > countTotalCards(chosenState)) {
+            chosenState = mergeUnuploadedLocalCardsIntoCloud(lsParsed, chosenState).state;
+          }
+        } else if (lsParsed) {
+          chosenState = lsParsed;
+        }
+
+        if (chosenState) {
+          appState = chosenState;
+          appState.isInitialTemplate = false;
+          notifyStateChanged();
+          renderApp();
+          return migrateAndOptimizeState(appState, true).then(function (wasMigrated) {
+            saveLocalOnly(false, true);
+            try { window.localStorage.removeItem(LS_KEY); } catch (e) {}
+            if (wasMigrated) {
+              renderApp();
+            }
+            initFirebaseAutoCloud();
+          });
+        } else {
+          initFirebaseAutoCloud();
+        }
+      });
     }).catch(function () {
       if (lsParsed) {
         appState = lsParsed;
@@ -1314,18 +1839,41 @@ function normalizeUrlForReuse(rawUrl) {
     });
   }
 
-  function saveLocalOnly(notifySiblingTabs) {
-    idbPut('root', appState).then(function () {
-      if (notifySiblingTabs && tabSyncChannel) {
+  function flushLocalSaveNow() {
+    if (localSaveTimer) {
+      clearTimeout(localSaveTimer);
+      localSaveTimer = null;
+    }
+    const shouldNotify = pendingLocalSaveNotify;
+    pendingLocalSaveNotify = false;
+    hasPendingLocalSave = false;
+
+    const extracted = extractThumbsAndBuildLeanState(appState, false);
+    const entriesToPut = extracted.newLocalThumbs.slice();
+    entriesToPut.push([IDB_ROOT_V3_KEY, extracted.leanState]);
+
+    idbPutMany(entriesToPut).then(function () {
+      if (shouldNotify && tabSyncChannel) {
         try {
           tabSyncChannel.postMessage({
-            type: 'idb-updated',
+            type: 'idb-v3-updated',
             updatedAt: appState.updatedAt || Date.now(),
             clientId: MY_CLIENT_ID
           });
         } catch (e) {}
       }
     });
+  }
+
+  function saveLocalOnly(notifySiblingTabs, immediate) {
+    hasPendingLocalSave = true;
+    if (notifySiblingTabs) pendingLocalSaveNotify = true;
+    if (immediate) {
+      flushLocalSaveNow();
+      return;
+    }
+    if (localSaveTimer) clearTimeout(localSaveTimer);
+    localSaveTimer = setTimeout(flushLocalSaveNow, 220);
   }
 
   function saveState() {
@@ -1436,17 +1984,24 @@ function normalizeUrlForReuse(rawUrl) {
     renderFilterButtons();
     renderSortOrderButton();
     renderSubboardsCardsArea();
-    renderLessonsList();
+    suppressLessonRenderNotify = true;
+    try {
+      renderLessonsList();
+    } finally {
+      suppressLessonRenderNotify = false;
+    }
     updateFooterStatus();
     notifyRendered('app');
   }
 
   function applyThumbHeight(px) {
     const val = Math.max(60, Math.min(240, parseInt(px, 10) || 96));
-    if (window.VLBAddons && typeof window.VLBAddons.getEffectiveThumbHeight === 'function') {
-      document.documentElement.style.setProperty('--thumb-h', window.VLBAddons.getEffectiveThumbHeight(val) + 'px');
-    } else {
-      document.documentElement.style.setProperty('--thumb-h', val + 'px');
+    const nextThumbStr = (window.VLBAddons && typeof window.VLBAddons.getEffectiveThumbHeight === 'function')
+      ? (window.VLBAddons.getEffectiveThumbHeight(val) + 'px')
+      : (val + 'px');
+    if (nextThumbStr !== lastAppliedCoreThumbH) {
+      lastAppliedCoreThumbH = nextThumbStr;
+      document.documentElement.style.setProperty('--thumb-h', nextThumbStr);
     }
     const slider = document.getElementById('thumbSizeSlider');
     const label = document.getElementById('thumbSizeValue');
@@ -1786,7 +2341,7 @@ function normalizeUrlForReuse(rawUrl) {
 
     if (rows.length === 0) {
       container.innerHTML = '<div class="text-center py-12 text-gray-400 text-sm">За обраним фільтром або пошуком нічого не знайдено.</div>';
-      notifyRendered('lessons-empty');
+      if (!suppressLessonRenderNotify) notifyRendered('lessons-empty');
       return;
     }
 
@@ -1836,7 +2391,7 @@ function normalizeUrlForReuse(rawUrl) {
       const section = document.createElement('section');
       section.dataset.action = 'activate-lesson-row';
       section.dataset.lessonId = lesson.id;
-      section.className = 'group/row bg-[#111827] hover:bg-[#141d2f] border rounded-xl p-2 sm:p-2.5 transition-all flex flex-col sm:flex-row items-start sm:items-stretch gap-2.5 sm:gap-3.5 shadow-sm cursor-pointer ' +
+      section.className = 'group/row bg-[#111827] hover:bg-[#141d2f] border rounded-xl p-2 sm:p-2.5 transition-colors flex flex-col sm:flex-row items-start sm:items-stretch gap-2.5 sm:gap-3.5 shadow-sm cursor-pointer ' +
         (isActiveRow ? 'lesson-row-active' : 'border-gray-800/90');
 
       section.addEventListener('dragover', function (e) {
@@ -1917,7 +2472,7 @@ function normalizeUrlForReuse(rawUrl) {
     }
 
     container.appendChild(fragment);
-    notifyRendered('lessons');
+    if (!suppressLessonRenderNotify) notifyRendered('lessons');
   }
 
   function updateFooterStatus(timeStr) {
@@ -1933,12 +2488,30 @@ function normalizeUrlForReuse(rawUrl) {
      6. ПОШУК КАРТКИ, КЛІК ПО КАРТЦІ ТА LIGHTBOX
      ======================================================================== */
   function findLessonAndCard(lessonId, cardId) {
+    if (!lessonId || !appState || !Array.isArray(appState.boards)) {
+      return { board: null, lesson: null, card: null };
+    }
+    const activeB = appState.activeBoardId ? getBoardById(appState.activeBoardId) : null;
+    if (activeB && Array.isArray(activeB.lessons)) {
+      for (let j = 0; j < activeB.lessons.length; j++) {
+        const l = activeB.lessons[j];
+        if (l && l.id === lessonId) {
+          const c = cardId ? (l.cards || []).find(function (y) { return y.id === cardId; }) : null;
+          return { board: activeB, lesson: l, card: c };
+        }
+      }
+    }
     for (let i = 0; i < appState.boards.length; i++) {
       const b = appState.boards[i];
-      const l = (b.lessons || []).find(function (x) { return x.id === lessonId; });
-      if (l) {
-        const c = cardId ? (l.cards || []).find(function (y) { return y.id === cardId; }) : null;
-        return { board: b, lesson: l, card: c };
+      if (b === activeB) continue;
+      const lessons = b.lessons;
+      if (!Array.isArray(lessons)) continue;
+      for (let j = 0; j < lessons.length; j++) {
+        const l = lessons[j];
+        if (l && l.id === lessonId) {
+          const c = cardId ? (l.cards || []).find(function (y) { return y.id === cardId; }) : null;
+          return { board: b, lesson: l, card: c };
+        }
       }
     }
     return { board: null, lesson: null, card: null };
@@ -2280,7 +2853,7 @@ function normalizeUrlForReuse(rawUrl) {
               if (Array.isArray(localImgs) && localImgs.length > 0 &&
                   !editingContext.imagesModifiedByUser &&
                   editingContext.sharedMediaId === mKey) {
-                mediaCache[mKey] = localImgs;
+                setMediaCache(mKey, localImgs);
                 editingContext.galleryImages = localImgs.slice();
                 editingContext.sharedGalleryCount = localImgs.length;
                 renderModalGalleryStrip();
